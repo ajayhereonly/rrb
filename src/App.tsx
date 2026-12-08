@@ -1,24 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ALL_QUESTIONS, CHAPTERS, SHIFT_PYQ_QUESTIONS } from './data';
+import React, { useMemo, useState } from 'react';
+import {
+  ALL_CHAPTERS,
+  ALL_QUESTIONS,
+  GS_QUESTIONS,
+  MATH_QUESTIONS,
+  REASONING_QUESTIONS,
+} from './data';
 import {
   ChapterMeta,
   MathQuestion,
   PdfExportConfig,
   PdfProgressState,
-  TestAttemptRecord,
+  SubjectId,
+  SubjectScope,
   TestLaunchConfig,
+  TestSubjectScope,
+  WeaknessDiagnosticReport,
 } from './types/exam';
-import {
-  buildMasterPdfConfig,
-  buildSingleChapterPdfConfig,
-  generateCompendiumPdf,
-  generateWeakAreaRecoveryPdf,
-} from './utils/pdfGenerator';
-import { selectQuestionsForTest } from './utils/testBuilder';
-import { computeWeaknessReport } from './utils/weaknessEngine';
-import { AuthSyncProvider, useAuthSync } from './context/AuthSyncContext';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { ActiveTab, TopBar } from './components/TopBar';
+import { StudyStoreProvider, useStudyStore } from './context/StudyStoreContext';
+import { TopBar, ActiveTab } from './components/TopBar';
 import { MockTestHubSection } from './components/MockTestHubSection';
 import { TestArenaView } from './components/TestArenaView';
 import { WeaknessPlanSection } from './components/WeaknessPlanSection';
@@ -26,46 +26,43 @@ import { WeightageAnalyticsSection } from './components/WeightageAnalyticsSectio
 import { ChapterBankSection } from './components/ChapterBankSection';
 import { PdfStudioSection } from './components/PdfStudioSection';
 import { PdfProgressOverlay, PdfToastMessage } from './components/PdfProgressOverlay';
-
-const ANSWERS_KEY = 'rrb_math_2025_2026_answers';
-
-function loadJsonStorage<T>(key: string, fallback: T): T {
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
+import { selectQuestionsForTest } from './utils/testBuilder';
+import { computeWeaknessReport } from './utils/weaknessEngine';
+import {
+  buildAllInOneMasterPdfConfig,
+  buildSingleChapterPdfConfig,
+  buildSubjectMasterPdfConfig,
+  generateCompendiumPdf,
+  generateWeakAreaRecoveryPdf,
+} from './utils/pdfGenerator';
 
 interface ActiveTestSession {
-  key: string;
+  runKey: number;
   config: TestLaunchConfig;
   questions: MathQuestion[];
   offsetSeed: number;
 }
 
-function AppShell() {
+const AppWorkspace: React.FC = () => {
   const {
-    user,
     attempts,
     bookmarkedIds,
     completedPlanTasks,
+    selectedAnswers,
     saveTestAttempt,
     deleteTestAttempt,
+    clearAllAttempts,
     toggleBookmark,
     togglePlanTask,
-  } = useAuthSync();
+    selectPracticeAnswer,
+  } = useStudyStore();
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('mock-tests');
-  const [selectedChapterId, setSelectedChapterId] = useState<string>(CHAPTERS[0].id);
-
-  const [activeSession, setActiveSession] = useState<ActiveTestSession | null>(null);
-  const [reviewingAttempt, setReviewingAttempt] = useState<TestAttemptRecord | null>(null);
-
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>(() =>
-    loadJsonStorage<Record<string, number>>(ANSWERS_KEY, {})
-  );
+  const [activeTab, setActiveTab] = useState<ActiveTab>('tests');
+  const [activeSubject, setActiveSubject] = useState<SubjectId>('math');
+  const [testScope, setTestScope] = useState<TestSubjectScope>('math');
+  const [analyticsScope, setAnalyticsScope] = useState<SubjectScope>('all');
+  const [selectedChapterId, setSelectedChapterId] = useState<string>(ALL_CHAPTERS[0].id);
+  const [activeTest, setActiveTest] = useState<ActiveTestSession | null>(null);
 
   const [pdfProgress, setPdfProgress] = useState<PdfProgressState>({
     active: false,
@@ -76,20 +73,18 @@ function AppShell() {
   const [pdfToast, setPdfToast] = useState<PdfToastMessage | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(ANSWERS_KEY, JSON.stringify(selectedAnswers));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [selectedAnswers]);
-
-  const weaknessReport = useMemo(
-    () => computeWeaknessReport(attempts, ALL_QUESTIONS),
+  // Per-subject Weakness Diagnostics & 7-Day Plans (all 3 subjects updated live from attempts)
+  const allSubjectReports: Record<SubjectId, WeaknessDiagnosticReport> = useMemo(
+    () => ({
+      math: computeWeaknessReport(attempts, ALL_QUESTIONS, 'math'),
+      reasoning: computeWeaknessReport(attempts, ALL_QUESTIONS, 'reasoning'),
+      gs: computeWeaknessReport(attempts, ALL_QUESTIONS, 'gs'),
+    }),
     [attempts]
   );
 
-  const runPdfExport = useCallback(async (config: PdfExportConfig) => {
+  const runPdfExport = async (config: PdfExportConfig) => {
+    if (pdfProgress.active) return;
     setPdfError(null);
     setPdfToast(null);
     try {
@@ -99,236 +94,199 @@ function AppShell() {
       setPdfProgress({ active: false, stage: '', percent: 0, detail: '' });
       setPdfToast(result);
     } catch (err) {
+      console.error('PDF generation failed:', err);
       setPdfProgress({ active: false, stage: '', percent: 0, detail: '' });
-      setPdfError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to compile PDF. Please retry or select fewer chapters.'
-      );
+      setPdfError('Unable to generate PDF. Please try again with fewer chapters.');
     }
-  }, []);
+  };
 
-  const handleDownloadMasterPdf = useCallback(() => {
-    void runPdfExport(buildMasterPdfConfig());
-  }, [runPdfExport]);
+  const handleDownloadAllInOnePdf = () => runPdfExport(buildAllInOneMasterPdfConfig());
 
-  const handleDownloadChapterPdf = useCallback(
-    (chapter: ChapterMeta) => {
-      void runPdfExport(buildSingleChapterPdfConfig(chapter));
-    },
-    [runPdfExport]
-  );
+  const handleDownloadSubjectMasterPdf = (subject: SubjectId) =>
+    runPdfExport(buildSubjectMasterPdfConfig(subject));
 
-  const handleDownloadRecoveryPdf = useCallback(async () => {
+  const handleDownloadScopePdf = (scope: SubjectScope) => {
+    if (scope === 'all') {
+      handleDownloadAllInOnePdf();
+    } else {
+      handleDownloadSubjectMasterPdf(scope);
+    }
+  };
+
+  const handleDownloadChapterPdf = (chapter: ChapterMeta) =>
+    runPdfExport(buildSingleChapterPdfConfig(chapter));
+
+  const handleDownloadWeakRecoveryPdf = async (subject: SubjectId) => {
+    if (pdfProgress.active) return;
     setPdfError(null);
     setPdfToast(null);
     try {
       const result = await generateWeakAreaRecoveryPdf(
-        weaknessReport,
+        allSubjectReports[subject],
         ALL_QUESTIONS,
-        user?.displayName || user?.email || 'RRB Aspirant',
         (state) => setPdfProgress(state)
       );
       setPdfProgress({ active: false, stage: '', percent: 0, detail: '' });
       setPdfToast(result);
     } catch (err) {
+      console.error('Recovery PDF generation failed:', err);
       setPdfProgress({ active: false, stage: '', percent: 0, detail: '' });
-      setPdfError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to generate Weak-Area Recovery PDF right now.'
-      );
+      setPdfError('Unable to generate Weak-Area Recovery PDF. Please try again.');
     }
-  }, [weaknessReport, user]);
+  };
 
-  const handleSelectChapterFromAnywhere = useCallback((chapterId: string) => {
-    setActiveSession(null);
-    setReviewingAttempt(null);
+  const handleStartTest = (config: TestLaunchConfig, offsetSeed = 0) => {
+    const selectedQs = selectQuestionsForTest(ALL_QUESTIONS, config, offsetSeed);
+    setActiveTest({
+      runKey: Date.now(),
+      config,
+      questions: selectedQs,
+      offsetSeed,
+    });
+    setActiveTab('tests');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRetakeActiveTest = () => {
+    if (!activeTest) return;
+    const nextSeed = activeTest.offsetSeed + 1;
+    const selectedQs = selectQuestionsForTest(ALL_QUESTIONS, activeTest.config, nextSeed);
+    setActiveTest({
+      runKey: Date.now(),
+      config: activeTest.config,
+      questions: selectedQs,
+      offsetSeed: nextSeed,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectChapterFromAnywhere = (chapterId: string) => {
+    const found = ALL_CHAPTERS.find((c) => c.id === chapterId);
+    if (found?.subject) {
+      setActiveSubject(found.subject);
+    }
     setSelectedChapterId(chapterId);
+    setActiveTest(null);
     setActiveTab('chapters');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  };
 
-  const handleSelectTab = useCallback((tab: ActiveTab) => {
-    setActiveSession(null);
-    setReviewingAttempt(null);
+  const handleOpenWeaknessPlan = (subject?: SubjectId) => {
+    if (subject) setActiveSubject(subject);
+    setActiveTest(null);
+    setActiveTab('weakness');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectTab = (tab: ActiveTab) => {
+    setActiveTest(null);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
-  const handleStartTest = useCallback(
-    (config: TestLaunchConfig, offsetSeed = 0) => {
-      const selectedQs = selectQuestionsForTest(ALL_QUESTIONS, config, offsetSeed);
-      setReviewingAttempt(null);
-      setActiveSession({
-        key: `${config.id}_${Date.now()}`,
-        config,
-        questions: selectedQs,
-        offsetSeed,
-      });
-      setActiveTab('mock-tests');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    },
-    []
-  );
-
-  const handleReviewAttempt = useCallback((attempt: TestAttemptRecord) => {
-    setActiveSession(null);
-    setReviewingAttempt(attempt);
-    setActiveTab('mock-tests');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
-  const handleRetakeActiveSession = useCallback(() => {
-    if (!activeSession) return;
-    handleStartTest(activeSession.config, activeSession.offsetSeed + 1);
-  }, [activeSession, handleStartTest]);
-
-  const handleSelectAnswer = useCallback((questionId: string, optionIdx: number) => {
-    setSelectedAnswers((prev) => ({ ...prev, [questionId]: optionIdx }));
-  }, []);
-
-  const reviewQuestions = useMemo(() => {
-    if (!reviewingAttempt) return [];
-    const map = new Map(ALL_QUESTIONS.map((q) => [q.id, q]));
-    return reviewingAttempt.responses
-      .map((r) => map.get(r.questionId))
-      .filter((q): q is MathQuestion => Boolean(q));
-  }, [reviewingAttempt]);
-
-  const isInArena = Boolean(activeSession || reviewingAttempt);
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
       <TopBar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        onDownloadMasterPdf={handleDownloadMasterPdf}
+        onDownloadMasterPdf={handleDownloadAllInOnePdf}
         isGeneratingPdf={pdfProgress.active}
       />
 
-      <main className="flex-1 w-full">
-        {isInArena ? (
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
+        {activeTest ? (
           <TestArenaView
-            key={activeSession ? activeSession.key : `review_${reviewingAttempt?.id}`}
-            config={activeSession?.config}
-            questions={activeSession ? activeSession.questions : reviewQuestions}
-            reviewAttempt={reviewingAttempt}
-            bookmarkedIds={bookmarkedIds}
-            onToggleBookmark={(qId) => void toggleBookmark(qId)}
-            onCompleteAttempt={saveTestAttempt}
-            onExit={() => {
-              setActiveSession(null);
-              setReviewingAttempt(null);
+            key={activeTest.runKey}
+            config={activeTest.config}
+            questions={activeTest.questions}
+            onSaveAttempt={saveTestAttempt}
+            onExitToHub={() => {
+              setActiveTest(null);
+              setActiveTab('tests');
             }}
-            onOpenWeaknessPlan={() => handleSelectTab('weakness-plan')}
-            onRetake={activeSession ? handleRetakeActiveSession : undefined}
+            onOpenWeaknessPlan={handleOpenWeaknessPlan}
+            onRetakeTest={handleRetakeActiveTest}
           />
         ) : (
           <>
-            {activeTab === 'mock-tests' && (
+            {activeTab === 'tests' && (
               <MockTestHubSection
-                questions={ALL_QUESTIONS}
+                testScope={testScope}
+                onChangeTestScope={(scope) => {
+                  setTestScope(scope);
+                  if (scope !== 'combined') setActiveSubject(scope);
+                }}
                 attempts={attempts}
-                weaknessReport={weaknessReport}
+                allSubjectReports={allSubjectReports}
                 onStartTest={handleStartTest}
-                onReviewAttempt={handleReviewAttempt}
-                onDeleteAttempt={(id) => void deleteTestAttempt(id)}
-                onOpenWeaknessPlan={() => handleSelectTab('weakness-plan')}
+                onDeleteAttempt={deleteTestAttempt}
+                onClearAllAttempts={clearAllAttempts}
+                onOpenWeaknessPlan={handleOpenWeaknessPlan}
+                onOpenPdfStudio={() => handleSelectTab('pdf')}
               />
             )}
 
-            {activeTab === 'weakness-plan' && (
+            {activeTab === 'weakness' && (
               <WeaknessPlanSection
-                report={weaknessReport}
-                completedPlanTasks={completedPlanTasks}
-                onTogglePlanTask={(taskId) => void togglePlanTask(taskId)}
-                onStartDrill={(cfg) => handleStartTest(cfg, 0)}
-                onDownloadRecoveryPdf={() => void handleDownloadRecoveryPdf()}
-                onOpenMockTests={() => handleSelectTab('mock-tests')}
+                activeSubject={activeSubject}
+                onChangeSubject={setActiveSubject}
+                allSubjectReports={allSubjectReports}
+                completedTaskIds={completedPlanTasks}
+                onToggleTask={togglePlanTask}
+                onStartTest={handleStartTest}
+                onDownloadWeakPdf={handleDownloadWeakRecoveryPdf}
+                onOpenChapterBank={handleSelectChapterFromAnywhere}
+                pdfBusy={pdfProgress.active}
               />
             )}
 
             {activeTab === 'analytics' && (
-              <div className="max-w-[1360px] mx-auto px-5 sm:px-8 py-8 sm:py-10">
-                <WeightageAnalyticsSection
-                  allQuestions={SHIFT_PYQ_QUESTIONS}
-                  onSelectChapter={handleSelectChapterFromAnywhere}
-                  onDownloadMasterPdf={handleDownloadMasterPdf}
-                  isGeneratingPdf={pdfProgress.active}
-                />
-              </div>
+              <WeightageAnalyticsSection
+                analyticsScope={analyticsScope}
+                onChangeAnalyticsScope={setAnalyticsScope}
+                onSelectChapter={handleSelectChapterFromAnywhere}
+                onExportScopePdf={handleDownloadScopePdf}
+                isGeneratingPdf={pdfProgress.active}
+              />
             )}
 
             {activeTab === 'chapters' && (
-              <div className="max-w-[1360px] mx-auto px-5 sm:px-8 py-8 sm:py-10">
-                <ChapterBankSection
-                  allQuestions={ALL_QUESTIONS}
-                  selectedChapterId={selectedChapterId}
-                  onSelectChapterId={setSelectedChapterId}
-                  onDownloadChapterPdf={handleDownloadChapterPdf}
-                  isGeneratingPdf={pdfProgress.active}
-                  bookmarkedIds={bookmarkedIds}
-                  onToggleBookmark={(qId) => void toggleBookmark(qId)}
-                  selectedAnswers={selectedAnswers}
-                  onSelectAnswer={handleSelectAnswer}
-                />
-              </div>
+              <ChapterBankSection
+                activeSubject={activeSubject}
+                onChangeSubject={setActiveSubject}
+                selectedChapterId={selectedChapterId}
+                onSelectChapterId={setSelectedChapterId}
+                bookmarkedIds={bookmarkedIds}
+                onToggleBookmark={toggleBookmark}
+                selectedAnswers={selectedAnswers}
+                onSelectAnswer={selectPracticeAnswer}
+                onDownloadChapterPdf={handleDownloadChapterPdf}
+                isGeneratingPdf={pdfProgress.active}
+              />
             )}
 
-            {activeTab === 'pdf-studio' && (
-              <div className="max-w-[1360px] mx-auto px-5 sm:px-8 py-8 sm:py-10">
-                <PdfStudioSection
-                  allQuestions={ALL_QUESTIONS}
-                  isGeneratingPdf={pdfProgress.active}
-                  onDownloadMasterPdf={handleDownloadMasterPdf}
-                  onDownloadChapterPdf={handleDownloadChapterPdf}
-                  onDownloadCustomPdf={runPdfExport}
-                />
-              </div>
+            {activeTab === 'pdf' && (
+              <PdfStudioSection
+                onDownloadAllInOnePdf={handleDownloadAllInOnePdf}
+                onDownloadSubjectMasterPdf={handleDownloadSubjectMasterPdf}
+                onDownloadChapterPdf={handleDownloadChapterPdf}
+                onDownloadCustomPdf={runPdfExport}
+                isGeneratingPdf={pdfProgress.active}
+              />
             )}
           </>
         )}
       </main>
 
-      <footer className="border-t border-[#E2E8F0] bg-white mt-12">
-        <div className="max-w-[1360px] mx-auto px-5 sm:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#64748B]">
-          <div>
-            <span className="font-semibold text-[#0F172A]">RRB Math Archive</span> · English-Only
-            2025–2026 Mock Test &amp; Compendium Platform ({ALL_QUESTIONS.length} Verified Questions
-            across ALP, Technician, NTPC, JE &amp; Group D)
-          </div>
-          <div className="flex flex-wrap items-center gap-5">
-            <button
-              type="button"
-              onClick={() => handleSelectTab('mock-tests')}
-              className="hover:text-[#0F172A] transition-colors cursor-pointer"
-            >
-              Mock Tests
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectTab('weakness-plan')}
-              className="hover:text-[#0F172A] transition-colors cursor-pointer"
-            >
-              7-Day Plan
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectTab('analytics')}
-              className="hover:text-[#0F172A] transition-colors cursor-pointer"
-            >
-              Weightage Graphs
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadMasterPdf}
-              disabled={pdfProgress.active}
-              className="font-semibold text-[#1D4ED8] hover:underline disabled:opacity-50 cursor-pointer"
-            >
-              Download Master PDF
-            </button>
-          </div>
+      <footer className="border-t border-[#E2E8F0] bg-white py-5 mt-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#64748B]">
+          <span>
+            RRB 2025–2026 Exam Archive · Mathematics ({MATH_QUESTIONS.length}) · Reasoning (
+            {REASONING_QUESTIONS.length}) · General Studies ({GS_QUESTIONS.length})
+          </span>
+          <span>
+            All 42 Chapters · {ALL_QUESTIONS.length} Verified English Questions · Saved Locally
+          </span>
         </div>
       </footer>
 
@@ -341,14 +299,14 @@ function AppShell() {
       />
     </div>
   );
-}
+};
 
-export default function App() {
+export function App() {
   return (
-    <ErrorBoundary>
-      <AuthSyncProvider>
-        <AppShell />
-      </AuthSyncProvider>
-    </ErrorBoundary>
+    <StudyStoreProvider>
+      <AppWorkspace />
+    </StudyStoreProvider>
   );
 }
+
+export default App;

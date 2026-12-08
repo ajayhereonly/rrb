@@ -1,3 +1,9 @@
+export type SubjectId = 'math' | 'reasoning' | 'gs';
+
+export type SubjectScope = SubjectId | 'all';
+
+export type TestSubjectScope = SubjectId | 'combined';
+
 export type ExamName =
   | 'RRB NTPC'
   | 'RRB ALP'
@@ -16,7 +22,17 @@ export type MathCategory =
   | 'Commercial Arithmetic'
   | 'Time & Motion'
   | 'Advanced Mathematics'
-  | 'Statistics & DI';
+  | 'Statistics & DI'
+  // Reasoning categories
+  | 'Verbal & Pattern Logic'
+  | 'Analytical & Deductive Logic'
+  | 'Arrangement & Spatial Logic'
+  | 'Mathematical & Data Logic'
+  // General Studies categories
+  | 'General Science (NCERT)'
+  | 'Indian Polity, History & Geography'
+  | 'Economy, Static & Railway GK'
+  | 'Current Affairs & Tech (2025–2026)';
 
 export type PriorityTier = 'Very High' | 'High' | 'Medium';
 
@@ -28,8 +44,21 @@ export type TestMode = 'exam' | 'practice';
 
 export type QuestionSourceType = 'shift-pyq' | 'similar-practice';
 
+export interface SubjectMeta {
+  id: SubjectId;
+  name: string;
+  shortName: string;
+  description: string;
+  formulaLabel: string; // e.g., 'Core Formulas' | 'Core Logic Rules' | 'Key Revision Facts'
+  trickLabel: string; // e.g., 'Shortcut Trick' | 'Quick-Solve Trick' | 'Memory Hook'
+  accentHex: string;
+  accentTextClass: string;
+  accentBgSoftClass: string;
+}
+
 export interface ChapterMeta {
   id: string;
+  subject?: SubjectId; // defaults to 'math' for existing math chapters
   order: number;
   name: string;
   shortName: string;
@@ -51,12 +80,15 @@ export interface ExamScheduleEntry {
   dateRange: string;
   yearLabel: '2025' | '2026' | '2025–2026';
   mathQuestionsPerPaper: number;
+  reasoningQuestionsPerPaper?: number;
+  gsQuestionsPerPaper?: number;
   shiftsConducted: string;
   primaryFocus: string;
 }
 
 export interface MathQuestion {
   id: string;
+  subject?: SubjectId; // defaults to 'math' when omitted in legacy math banks
   chapterId: string;
   subTopic: string;
   exam: ExamName;
@@ -80,6 +112,7 @@ export interface PdfExportConfig {
   title: string;
   subtitle: string;
   filename: string;
+  subjectScope?: SubjectScope;
   selectedExams: ExamName[];
   selectedYears: ExamYear[];
   selectedChapterIds: string[];
@@ -100,6 +133,7 @@ export interface PdfProgressState {
 
 export interface QuestionResponseRecord {
   questionId: string;
+  subject: SubjectId;
   chapterId: string;
   subTopic: string;
   difficulty: DifficultyLevel;
@@ -110,7 +144,7 @@ export interface QuestionResponseRecord {
 
 export interface TestAttemptRecord {
   id: string;
-  uid: string;
+  subjectScope: TestSubjectScope;
   title: string;
   difficultyTier: TestDifficultyTier;
   mode: TestMode;
@@ -131,15 +165,17 @@ export interface TestAttemptRecord {
 
 export interface TestLaunchConfig {
   id: string;
+  subjectScope: TestSubjectScope;
   title: string;
   subtitle: string;
   difficultyTier: TestDifficultyTier;
   mode: TestMode;
   chapterScope: string;
-  chapterIds: string[]; // empty = all chapters
+  chapterIds: string[]; // empty = all chapters in subjectScope
   questionIds?: string[]; // optional explicit question list
   questionCount: number;
   timeLimitSec: number; // used in exam mode
+  sectionCounts?: { math: number; reasoning: number; gs: number }; // for combined 3-subject CBT mocks
 }
 
 export type MasteryStatus =
@@ -151,6 +187,7 @@ export type MasteryStatus =
 
 export interface ChapterDiagnostic {
   chapterId: string;
+  subject: SubjectId;
   chapterOrder: number;
   chapterName: string;
   shortName: string;
@@ -211,6 +248,7 @@ export interface StudyDayPlan {
 }
 
 export interface WeaknessDiagnosticReport {
+  subject: SubjectId;
   totalTestsTaken: number;
   totalQuestionsSolved: number;
   overallAccuracyPct: number;

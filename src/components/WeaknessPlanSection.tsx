@@ -1,237 +1,365 @@
 import React from 'react';
 import {
+  ChapterDiagnostic,
+  MasteryStatus,
+  SubjectId,
+  TestLaunchConfig,
+  WeaknessDiagnosticReport,
+} from '../types/exam';
+import { SUBJECTS, SUBJECT_MAP } from '../data';
+import { estimateExamTimeSec } from '../utils/testBuilder';
+import { SubjectSwitcher } from './SubjectSwitcher';
+import {
   ResponsiveContainer,
   LineChart,
   Line,
   XAxis,
   YAxis,
-  CartesianGrid,
   Tooltip,
+  CartesianGrid,
 } from 'recharts';
 import {
   AlertTriangle,
   CheckCircle2,
-  Clock,
-  Download,
   Play,
-  Target,
-  TrendingUp,
-  CheckSquare,
-  Square,
-  Sparkles,
+  FileDown,
+  Calendar,
   BookOpen,
+  Clock,
+  Target,
+  ShieldAlert,
+  TrendingUp,
 } from 'lucide-react';
-import {
-  MasteryStatus,
-  TestLaunchConfig,
-  WeaknessDiagnosticReport,
-} from '../types/exam';
-import { estimateExamTimeSec } from '../utils/testBuilder';
-import { AccountSyncBar } from './AccountSyncBar';
 
 interface WeaknessPlanSectionProps {
-  report: WeaknessDiagnosticReport;
-  completedPlanTasks: string[];
-  onTogglePlanTask: (taskId: string) => void;
-  onStartDrill: (config: TestLaunchConfig) => void;
-  onDownloadRecoveryPdf: () => void;
-  onOpenMockTests: () => void;
+  activeSubject: SubjectId;
+  onChangeSubject: (subject: SubjectId) => void;
+  allSubjectReports: Record<SubjectId, WeaknessDiagnosticReport>;
+  completedTaskIds: string[];
+  onToggleTask: (taskId: string) => void;
+  onStartTest: (config: TestLaunchConfig, offsetSeed?: number) => void;
+  onDownloadWeakPdf: (subject: SubjectId) => void;
+  onOpenChapterBank: (chapterId: string) => void;
+  pdfBusy: boolean;
 }
 
-function statusDisplay(status: MasteryStatus): {
-  textClass: string;
-  label: string;
-} {
+function getStatusColor(status: MasteryStatus): string {
   switch (status) {
     case 'Critical Weakness':
-      return { textClass: 'text-rose-700 font-bold', label: 'Critical Weakness' };
+      return 'text-[#DC2626]';
     case 'Needs Speed & Accuracy':
-      return { textClass: 'text-[#B45309] font-semibold', label: 'Needs Speed & Accuracy' };
+      return 'text-[#C2410C]';
     case 'Developing':
-      return { textClass: 'text-[#1D4ED8] font-semibold', label: 'Developing' };
+      return 'text-[#B45309]';
     case 'Strong':
-      return { textClass: 'text-[#047857] font-bold', label: 'Strong' };
+      return 'text-[#15803D]';
     default:
-      return { textClass: 'text-slate-400 font-medium', label: 'Not Tested Yet' };
+      return 'text-[#64748B]';
   }
 }
 
 export const WeaknessPlanSection: React.FC<WeaknessPlanSectionProps> = ({
-  report,
-  completedPlanTasks,
-  onTogglePlanTask,
-  onStartDrill,
-  onDownloadRecoveryPdf,
-  onOpenMockTests,
+  activeSubject,
+  onChangeSubject,
+  allSubjectReports,
+  completedTaskIds,
+  onToggleTask,
+  onStartTest,
+  onDownloadWeakPdf,
+  onOpenChapterBank,
+  pdfBusy,
 }) => {
-  const totalPlanTasks = report.sevenDayPlan.reduce((sum, d) => sum + d.tasks.length, 0);
+  const report = allSubjectReports[activeSubject];
+  const subjectMeta = SUBJECT_MAP[activeSubject];
+  const completedSet = new Set(completedTaskIds);
+  const totalPlanTasks = report.sevenDayPlan.reduce((s, d) => s + d.tasks.length, 0);
   const donePlanTasks = report.sevenDayPlan.reduce(
-    (sum, d) => sum + d.tasks.filter((t) => completedPlanTasks.includes(t.id)).length,
+    (s, d) => s + d.tasks.filter((t) => completedSet.has(t.id)).length,
     0
   );
-  const planProgressPct =
-    totalPlanTasks > 0 ? Math.round((donePlanTasks / totalPlanTasks) * 100) : 0;
 
-  const handleLaunchChapterDrill = (chapterId: string, chapterName: string, missedIds: string[]) => {
+  const handleLaunchChapterDrill = (ch: ChapterDiagnostic) => {
     const config: TestLaunchConfig = {
-      id: `weak-ch-${chapterId}-${Date.now()}`,
-      title: `Targeted Chapter Drill — ${chapterName}`,
-      subtitle: 'Focused untimed recovery drill prioritizing your missed & weak concepts.',
+      id: `chapter-fix-${ch.chapterId}-${Date.now()}`,
+      subjectScope: activeSubject,
+      title: `Weak-Chapter Drill — ${ch.chapterName}`,
+      subtitle: `Targeted 12-question ${subjectMeta.shortName} practice drill prioritizing your missed questions in ${ch.shortName}.`,
       difficultyTier: 'Mixed',
       mode: 'practice',
-      chapterScope: chapterName,
-      chapterIds: [chapterId],
-      questionIds: missedIds.length > 0 ? missedIds : undefined,
+      chapterScope: `Ch. ${ch.chapterOrder}: ${ch.shortName}`,
+      chapterIds: [ch.chapterId],
+      questionIds: ch.missedQuestionIds.slice(0, 12),
       questionCount: 12,
-      timeLimitSec: estimateExamTimeSec(12, 'Medium'),
+      timeLimitSec: estimateExamTimeSec(12, 'Medium', activeSubject),
     };
-    onStartDrill(config);
+    onStartTest(config, 0);
   };
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <AccountSyncBar />
-
-      {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-6 border-b border-slate-200">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#1D4ED8] mb-1.5">
-            Automated Weakness Diagnostics & Score Recovery
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            Your Weaknesses & Daily 7-Day Study Plan
-          </h1>
-          <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
-            {report.totalTestsTaken > 0
-              ? `Diagnosed across ${report.totalTestsTaken} completed ${report.totalTestsTaken === 1 ? 'test' : 'tests'} (${report.totalQuestionsSolved} questions). Every new mock test automatically recalculates your weak chapters and daily schedule.`
-              : 'Take your first Easy, Medium, or Hard mock test to populate live chapter diagnostics. Below is your baseline high-weightage 7-day starter roadmap.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onDownloadRecoveryPdf}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-blue-800 transition-colors cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            Download Weak-Area PDF
-          </button>
-          <button
-            type="button"
-            onClick={() => onStartDrill(report.sevenDayPlan[0].drillConfig)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
-          >
-            <Play className="w-3.5 h-3.5" />
-            Start Day 1 Drill
-          </button>
-        </div>
+    <div className="space-y-8">
+      {/* Subject Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <SubjectSwitcher
+          variant="three"
+          value={activeSubject}
+          onChange={onChangeSubject}
+        />
+        <span className="text-xs text-[#64748B]">
+          Includes responses from both single-subject & combined 3-subject CBT mocks
+        </span>
       </div>
 
-      {/* Empty State Prompt if 0 Tests Taken */}
-      {report.totalTestsTaken === 0 && (
-        <div className="mt-6 bg-white border border-blue-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Sparkles className="w-5 h-5 text-[#1D4ED8] shrink-0 mt-0.5" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Take One Diagnostic Test to Personalize Your Weakness Report
-              </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Start with an Easy, Medium, or Hard mock test to measure your exact chapter accuracy, negative mark loss, and solving speed per question.
-              </p>
+      {/* 3-Subject Readiness Overview Strip */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {SUBJECTS.map((subj) => {
+          const rep = allSubjectReports[subj.id];
+          const isSelected = subj.id === activeSubject;
+          return (
+            <button
+              key={subj.id}
+              type="button"
+              onClick={() => onChangeSubject(subj.id)}
+              className={`text-left rounded-xl p-4 border transition-all ${
+                isSelected
+                  ? 'bg-white border-[#0F172A] shadow-xs'
+                  : 'bg-white border-[#E2E8F0] hover:border-[#CBD5E1]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-xs font-bold uppercase tracking-wider ${subj.accentTextClass}`}>
+                  {subj.name}
+                </span>
+                <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+                  {rep.totalTestsTaken} {rep.totalTestsTaken === 1 ? 'test' : 'tests'}
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between">
+                <span className="font-mono text-2xl font-bold text-[#0F172A] tabular-nums">
+                  {rep.totalQuestionsSolved > 0 ? `${rep.readinessScore}/100` : '—'}
+                </span>
+                <span className="font-mono text-xs font-semibold text-[#475569] tabular-nums">
+                  {rep.totalQuestionsSolved > 0
+                    ? `${rep.overallAccuracyPct}% acc · ${rep.totalQuestionsSolved} Qs`
+                    : 'Not attempted yet'}
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] text-[#64748B]">
+                {rep.topWeakChapters.length > 0
+                  ? `Top focus: ${rep.topWeakChapters[0].shortName}`
+                  : rep.readinessLabel}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Diagnostic Header */}
+      <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 sm:p-8">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+          <div>
+            <div className={`text-xs font-semibold uppercase tracking-wider mb-1.5 ${subjectMeta.accentTextClass}`}>
+              {subjectMeta.name} · Personalized Performance Diagnostics
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
+              {subjectMeta.name} Weaknesses & 7-Day Recovery Plan
+            </h1>
+            <p className="text-sm text-[#475569] mt-2 max-w-2xl leading-relaxed">
+              Automatically computed from your {subjectMeta.name} responses across subject mocks and
+              combined 3-subject CBT tests — pinpointing weak chapters, sub-topics, negative marks
+              lost, and difficulty bottlenecks.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={pdfBusy}
+              onClick={() => onDownloadWeakPdf(activeSubject)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E293B] disabled:opacity-60 transition-colors"
+            >
+              <FileDown className="w-4 h-4" />
+              {pdfBusy ? 'Generating PDF...' : `Download ${subjectMeta.shortName} Weak-Area PDF`}
+            </button>
+          </div>
+        </div>
+
+        {/* Readiness KPI Row */}
+        <div className="mt-6 pt-6 border-t border-[#E2E8F0] grid grid-cols-2 sm:grid-cols-4 gap-5">
+          <div>
+            <div className="text-[11px] font-medium text-[#64748B]">
+              {subjectMeta.shortName} Readiness Score
+            </div>
+            <div className="font-mono text-2xl font-bold text-[#0F172A] mt-0.5 tabular-nums">
+              {report.totalQuestionsSolved > 0 ? `${report.readinessScore}/100` : '—'}
+            </div>
+            <div className="text-[11px] text-[#475569] mt-0.5">{report.readinessLabel}</div>
+          </div>
+
+          <div>
+            <div className="text-[11px] font-medium text-[#64748B]">Overall Accuracy</div>
+            <div className="font-mono text-2xl font-bold text-[#0F172A] mt-0.5 tabular-nums">
+              {report.totalQuestionsSolved > 0 ? `${report.overallAccuracyPct}%` : '—'}
+            </div>
+            <div className="text-[11px] text-[#64748B] mt-0.5 font-mono tabular-nums">
+              {report.totalQuestionsSolved} Qs across {report.totalTestsTaken} tests
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onOpenMockTests}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-blue-800 shrink-0 cursor-pointer"
-          >
-            Go to Mock Tests
-          </button>
-        </div>
-      )}
 
-      {/* KPI Metrics Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Exam Readiness
-          </p>
-          <p className="text-2xl font-bold font-mono text-slate-900 tabular-nums mt-1">
-            {report.totalTestsTaken > 0 ? `${report.readinessScore}/100` : '--'}
-          </p>
-          <p className="text-xs text-slate-600 mt-1">{report.readinessLabel}</p>
-        </div>
+          <div>
+            <div className="text-[11px] font-medium text-[#64748B]">Avg Speed & Penalty</div>
+            <div className="font-mono text-2xl font-bold text-[#0F172A] mt-0.5 tabular-nums">
+              {report.totalQuestionsSolved > 0 ? `${report.overallAvgTimeSec}s` : '—'}
+            </div>
+            <div className="text-[11px] text-[#DC2626] mt-0.5 font-mono tabular-nums">
+              -{report.totalNegativeMarksLost.toFixed(2)} marks lost to wrong guesses
+            </div>
+          </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Overall Accuracy
-          </p>
-          <p className="text-2xl font-bold font-mono text-[#047857] tabular-nums mt-1">
-            {report.totalTestsTaken > 0 ? `${report.overallAccuracyPct}%` : '--'}
-          </p>
-          <p className="text-xs text-slate-600 mt-1">
-            {report.totalQuestionsSolved} questions solved
-          </p>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Avg Solving Pace
-          </p>
-          <p className="text-2xl font-bold font-mono text-slate-900 tabular-nums mt-1">
-            {report.totalTestsTaken > 0 ? `${report.overallAvgTimeSec}s` : '--'}
-          </p>
-          <p className="text-xs text-slate-600 mt-1">RRB CBT target: &lt; 55s / Q</p>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Negative Marks Lost
-          </p>
-          <p className="text-2xl font-bold font-mono text-rose-700 tabular-nums mt-1">
-            {report.totalTestsTaken > 0 ? `-${report.totalNegativeMarksLost}` : '0.00'}
-          </p>
-          <p className="text-xs text-slate-600 mt-1">
-            From -1/3 timed exam errors
-          </p>
+          <div>
+            <div className="text-[11px] font-medium text-[#64748B]">7-Day Plan Progress</div>
+            <div className="font-mono text-2xl font-bold text-[#1D4ED8] mt-0.5 tabular-nums">
+              {donePlanTasks}/{totalPlanTasks}
+            </div>
+            <div className="text-[11px] text-[#64748B] mt-0.5">Checklist tasks completed</div>
+          </div>
         </div>
       </div>
 
-      {/* Difficulty Readiness + Score Progression Row */}
-      {report.totalTestsTaken > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-6">
-          {/* Difficulty Tier Breakdown */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5">
-            <h2 className="text-sm font-bold text-slate-900">
-              Difficulty Tier Readiness (Easy / Medium / Hard)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5 mb-4">
-              Identify whether errors happen on foundational Easy questions or high-difficulty CBT-2 problems.
-            </p>
+      {/* Top Weaknesses + Difficulty Tier Performance */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: Priority Weak Chapters & Sub-Topics */}
+        <div className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-[#DC2626]" />
+              <h2 className="font-display text-base font-bold text-[#0F172A]">
+                Priority Weak Chapters ({subjectMeta.shortName})
+              </h2>
+            </div>
+            <span className="text-xs text-[#64748B]">Ranked by error rate & exam weight</span>
+          </div>
 
-            <div className="space-y-4">
+          {report.topWeakChapters.length === 0 ? (
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-5 text-xs text-[#475569]">
+              Complete at least one {subjectMeta.name} mock test (or a Combined 3-Subject CBT mock)
+              to diagnose your personal weak chapters. Until then, the 7-day plan below targets the
+              highest-weightage 2025–2026 {subjectMeta.name} chapters.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#F1F5F9]">
+              {report.topWeakChapters.map((ch) => (
+                <div
+                  key={ch.chapterId}
+                  className="py-3.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm text-[#0F172A]">
+                        Ch. {ch.chapterOrder}: {ch.chapterName}
+                      </span>
+                      <span className={`text-[11px] font-semibold ${getStatusColor(ch.status)}`}>
+                        · {ch.status}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#64748B] mt-1 font-mono tabular-nums">
+                      Accuracy: {ch.accuracyPct}% · Wrong: {ch.wrong} · Skipped: {ch.skipped} · Avg{' '}
+                      {ch.avgTimeSec}s/Q
+                    </div>
+                    {ch.weakSubTopics.length > 0 && (
+                      <div className="text-[11px] text-[#475569] mt-1">
+                        Weak sub-topics:{' '}
+                        <span className="font-medium text-[#0F172A]">
+                          {ch.weakSubTopics
+                            .slice(0, 3)
+                            .map((s) => s.subTopic)
+                            .join(', ')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenChapterBank(ch.chapterId)}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-medium text-[#475569] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+                    >
+                      {subjectMeta.formulaLabel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleLaunchChapterDrill(ch)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-[#1E40AF]"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      Fix Drill
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Weak Sub-Topics List */}
+          {report.topWeakSubTopics.length > 0 && (
+            <div className="pt-4 border-t border-[#E2E8F0]">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#64748B] mb-2.5">
+                Recurring Sub-Topic Errors
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {report.topWeakSubTopics.slice(0, 6).map((st) => (
+                  <div
+                    key={`${st.chapterId}-${st.subTopic}`}
+                    className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#0F172A] truncate">{st.subTopic}</div>
+                      <div className="text-[11px] text-[#64748B] truncate">{st.chapterName}</div>
+                    </div>
+                    <div className="text-right font-mono shrink-0 tabular-nums">
+                      <div className="font-bold text-[#DC2626]">{st.accuracyPct}%</div>
+                      <div className="text-[10px] text-[#64748B]">
+                        {st.wrongOrSkipped} missed
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Difficulty Tier Breakdown + Score Trend */}
+        <div className="lg:col-span-5 space-y-6">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Target className="w-4 h-4 text-[#1D4ED8]" />
+              <h2 className="font-display text-base font-bold text-[#0F172A]">
+                Easy vs Medium vs Hard Accuracy
+              </h2>
+            </div>
+
+            <div className="space-y-3.5">
               {report.difficultyBreakdown.map((d) => {
                 const barColor =
                   d.tier === 'Easy'
-                    ? 'bg-emerald-600'
+                    ? 'bg-[#16A34A]'
                     : d.tier === 'Medium'
-                      ? 'bg-amber-500'
-                      : 'bg-rose-600';
+                      ? 'bg-[#2563EB]'
+                      : 'bg-[#DC2626]';
                 return (
                   <div key={d.tier}>
                     <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="font-bold text-slate-900">{d.tier} Questions</span>
-                      <span className="font-mono text-slate-600 tabular-nums">
+                      <span className="font-semibold text-[#0F172A]">{d.tier} Level</span>
+                      <span className="font-mono text-[#475569] tabular-nums">
                         {d.seen > 0
-                          ? `${d.accuracyPct}% acc · ${d.avgTimeSec}s/Q · ${d.correct}/${d.seen}`
-                          : 'Not attempted yet'}
+                          ? `${d.accuracyPct}% (${d.correct}/${d.attempted} · ${d.avgTimeSec}s/Q)`
+                          : 'Not attempted'}
                       </span>
                     </div>
-                    <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
                       <div
-                        className={`h-full rounded-full ${barColor}`}
+                        className={`h-full rounded-full transition-all ${barColor}`}
                         style={{ width: `${d.seen > 0 ? Math.max(4, d.accuracyPct) : 0}%` }}
                       />
                     </div>
@@ -241,301 +369,232 @@ export const WeaknessPlanSection: React.FC<WeaknessPlanSectionProps> = ({
             </div>
           </div>
 
-          {/* Score Progression Chart */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl p-6">
             <div className="flex items-center justify-between mb-3">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Accuracy & Net Score Progression
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#15803D]" />
+                <h2 className="font-display text-base font-bold text-[#0F172A]">
+                  {subjectMeta.shortName} Score Progression
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Chronological trend across your recent mock tests.
-                </p>
               </div>
-              <TrendingUp className="w-4 h-4 text-[#1D4ED8]" />
+              <span className="text-[11px] text-[#64748B]">Accuracy %</span>
             </div>
 
-            <div className="h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                  data={report.scoreProgression}
-                  margin={{ top: 8, right: 16, left: -12, bottom: 4 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
-                  <Tooltip
-                    formatter={(value, name) => {
-                      const num = Number(value ?? 0);
-                      return [
-                        `${num}%`,
-                        name === 'accuracyPct' ? 'Accuracy %' : 'Net Score %',
-                      ];
-                    }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="accuracyPct"
-                    stroke="#047857"
-                    strokeWidth={2.5}
-                    dot={{ r: 3.5 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="netScorePct"
-                    stroke="#1D4ED8"
-                    strokeWidth={2}
-                    strokeDasharray="4 4"
-                    dot={{ r: 3 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Exact Weak Sub-Topics Panel */}
-      {report.topWeakSubTopics.length > 0 && (
-        <div className="mt-6 bg-white border border-slate-200 rounded-xl p-5">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-700">
-            <AlertTriangle className="w-4 h-4" />
-            Exact Weak Sub-Topics Diagnosed
-          </div>
-          <h2 className="text-base font-bold text-slate-900 mt-1">
-            Specific Question Types Costing You Marks
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
-            {report.topWeakSubTopics.slice(0, 6).map((sub) => (
-              <div
-                key={`${sub.chapterId}-${sub.subTopic}`}
-                className="border border-slate-200 rounded-lg p-3.5 flex flex-col justify-between"
-              >
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    {sub.chapterName}
-                  </p>
-                  <p className="text-sm font-bold text-slate-900 mt-0.5">{sub.subTopic}</p>
-                </div>
-                <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs font-mono">
-                  <span className="text-rose-700 font-semibold">
-                    {sub.wrongOrSkipped}/{sub.seen} missed
-                  </span>
-                  <span className="text-slate-500">{sub.avgTimeSec}s avg</span>
-                </div>
+            {report.scoreProgression.length < 2 ? (
+              <p className="text-xs text-[#64748B] py-6 text-center">
+                Complete 2 or more {subjectMeta.shortName} tests to see your accuracy trend line.
+              </p>
+            ) : (
+              <div className="h-44 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart
+                    data={report.scoreProgression}
+                    margin={{ top: 8, right: 12, left: -18, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <Tooltip
+                      contentStyle={{
+                        fontSize: 12,
+                        borderRadius: 8,
+                        borderColor: '#CBD5E1',
+                      }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="accuracyPct"
+                      name="Accuracy %"
+                      stroke={subjectMeta.accentHex}
+                      strokeWidth={2.5}
+                      dot={{ r: 4, fill: subjectMeta.accentHex }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
               </div>
-            ))}
+            )}
           </div>
         </div>
-      )}
+      </div>
 
       {/* DAILY 7-DAY RECOVERY STUDY PLAN */}
-      <div className="mt-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-4">
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-[#E2E8F0]">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#1D4ED8]">
-              <Target className="w-4 h-4" />
-              Daily Action Schedule · Synced Checklist
+            <div className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider ${subjectMeta.accentTextClass}`}>
+              <Calendar className="w-3.5 h-3.5" />
+              Structured 7-Day Schedule · {subjectMeta.name}
             </div>
-            <h2 className="text-xl font-bold text-slate-900 mt-0.5">
-              Your Personalized 7-Day Recovery Plan
+            <h2 className="font-display text-xl font-bold text-[#0F172A] mt-0.5">
+              Your Personalized {subjectMeta.shortName} 7-Day Recovery Plan
             </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Check off tasks as you finish each day and launch the built-in targeted drill directly from every day card.
+            <p className="text-xs text-[#475569] mt-0.5">
+              Check off daily tasks as you complete them and launch each day&apos;s targeted drill
+              directly from the card.
             </p>
           </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 min-w-[210px]">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
-              <span>7-Day Plan Progress</span>
-              <span className="font-mono text-[#1D4ED8]">
-                {donePlanTasks}/{totalPlanTasks} ({planProgressPct}%)
-              </span>
-            </div>
-            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-[#1D4ED8] rounded-full transition-all"
-                style={{ width: `${planProgressPct}%` }}
-              />
-            </div>
-          </div>
+          <span className="text-xs font-mono text-[#475569] tabular-nums">
+            {donePlanTasks} / {totalPlanTasks} tasks done
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {report.sevenDayPlan.map((day) => {
-            const dayDoneCount = day.tasks.filter((t) =>
-              completedPlanTasks.includes(t.id)
-            ).length;
-            const isDayComplete = dayDoneCount === day.tasks.length;
+            const dayDoneCount = day.tasks.filter((t) => completedSet.has(t.id)).length;
+            const isDayComplete = dayDoneCount === day.tasks.length && day.tasks.length > 0;
 
             return (
               <div
-                key={day.dayNumber}
-                className={`bg-white border rounded-xl p-5 flex flex-col justify-between ${
-                  isDayComplete ? 'border-emerald-300 bg-emerald-50/20' : 'border-slate-200'
-                }`}
+                key={`${activeSubject}-day-${day.dayNumber}`}
+                className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex flex-col justify-between space-y-4"
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-bold uppercase tracking-wider text-[#1D4ED8]">
-                      {day.dayLabel} · {day.targetDifficulty} ·{' '}
-                      {day.recommendedMode === 'exam' ? 'Timed Exam' : 'Untimed Practice'}
-                    </span>
-                    <span className="font-mono text-slate-500">
-                      {dayDoneCount}/{day.tasks.length} done
-                    </span>
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className={`font-mono font-bold uppercase ${subjectMeta.accentTextClass}`}>
+                          {day.dayLabel}
+                        </span>
+                        <span className="text-[#94A3B8]">·</span>
+                        <span className="text-[#475569] font-medium">
+                          {day.targetDifficulty} · {day.recommendedMode === 'exam' ? 'Timed CBT' : 'Practice'}
+                        </span>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-[#0F172A] mt-0.5">
+                        {day.title}
+                      </h3>
+                    </div>
+                    {isDayComplete && (
+                      <CheckCircle2 className="w-5 h-5 text-[#16A34A] shrink-0" />
+                    )}
                   </div>
 
-                  <h3 className="text-base font-bold text-slate-900 mt-1.5">{day.title}</h3>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    {day.objective}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-2">
-                    Focus: <span className="font-semibold text-slate-700">{day.focusSubTopics.join(' · ')}</span>
-                  </p>
+                  <p className="text-xs text-[#475569] leading-relaxed">{day.objective}</p>
 
-                  <div className="mt-4 space-y-2">
+                  {/* Checklist Tasks */}
+                  <div className="space-y-2 pt-1">
                     {day.tasks.map((task) => {
-                      const checked = completedPlanTasks.includes(task.id);
+                      const checked = completedSet.has(task.id);
                       return (
-                        <button
+                        <label
                           key={task.id}
-                          type="button"
-                          onClick={() => onTogglePlanTask(task.id)}
-                          className={`w-full text-left p-2.5 rounded-lg border transition-colors flex items-start gap-2.5 cursor-pointer ${
+                          className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
                             checked
-                              ? 'border-emerald-200 bg-emerald-50/60'
-                              : 'border-slate-100 bg-slate-50/60 hover:border-slate-300'
+                              ? 'bg-[#F0FDF4] border-[#BBF7D0]'
+                              : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#CBD5E1]'
                           }`}
                         >
-                          {checked ? (
-                            <CheckSquare className="w-4 h-4 text-[#047857] shrink-0 mt-0.5" />
-                          ) : (
-                            <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span
-                                className={`text-xs font-semibold ${
-                                  checked ? 'line-through text-slate-500' : 'text-slate-900'
-                                }`}
-                              >
-                                {task.label}
-                              </span>
-                              <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                                {task.durationMin}m
-                              </span>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => onToggleTask(task.id)}
+                            className="mt-0.5 rounded border-[#94A3B8] text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                          />
+                          <div className="min-w-0 flex-1 text-xs">
+                            <div
+                              className={`font-semibold ${
+                                checked ? 'line-through text-[#15803D]' : 'text-[#0F172A]'
+                              }`}
+                            >
+                              {task.label}
                             </div>
-                            <p className="text-[11px] text-slate-500 mt-0.5">{task.detail}</p>
+                            <div className="text-[11px] text-[#64748B] mt-0.5">{task.detail}</div>
                           </div>
-                        </button>
+                          <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-[#64748B] shrink-0 tabular-nums">
+                            <Clock className="w-3 h-3" />
+                            {task.durationMin}m
+                          </span>
+                        </label>
                       );
                     })}
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    {day.drillConfig.questionCount} targeted Qs
-                  </span>
+                <div className="pt-3 border-t border-[#F1F5F9] flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => onStartDrill(day.drillConfig)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+                    onClick={() => onOpenChapterBank(day.focusChapterIds[0])}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#475569] hover:text-[#0F172A]"
                   >
-                    <Play className="w-3.5 h-3.5" />
-                    Start {day.dayLabel} Drill
+                    <BookOpen className="w-3.5 h-3.5" />
+                    Revise {subjectMeta.formulaLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onStartTest(day.drillConfig, day.dayNumber)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E293B] transition-colors"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    Start Day {day.dayNumber} Drill
                   </button>
                 </div>
               </div>
             );
           })}
         </div>
-      </div>
+      </section>
 
-      {/* FULL 16-CHAPTER MASTERY DIAGNOSTIC TABLE */}
-      <div className="mt-10 bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      {/* Complete Chapter Mastery Matrix */}
+      <section className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              All 16 Chapters — Mastery & Weakness Matrix
+            <h2 className="font-display text-base font-bold text-[#0F172A]">
+              All {report.chapterDiagnostics.length} {subjectMeta.name} Chapters — Mastery & Weakness Matrix
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Click Drill on any weak or untested chapter to launch a targeted 12-question practice session.
+            <p className="text-xs text-[#64748B]">
+              Click Drill on any chapter to immediately practice targeted questions
             </p>
           </div>
-          <BookOpen className="w-4 h-4 text-slate-400" />
+          <AlertTriangle className="w-4 h-4 text-[#64748B]" />
         </div>
-
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider">
-                <th className="px-5 py-3 font-semibold">Chapter</th>
-                <th className="px-4 py-3 font-semibold">Seen</th>
-                <th className="px-4 py-3 font-semibold">Accuracy</th>
-                <th className="px-4 py-3 font-semibold">Avg Time</th>
-                <th className="px-4 py-3 font-semibold">Neg Lost</th>
-                <th className="px-4 py-3 font-semibold">Diagnostic Status</th>
-                <th className="px-5 py-3 font-semibold text-right">Action</th>
+              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold text-[#64748B] uppercase tracking-wider">
+                <th className="py-2.5 px-4">Chapter</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Seen</th>
+                <th className="py-2.5 px-3 text-right">Accuracy</th>
+                <th className="py-2.5 px-3 text-right">Avg Time</th>
+                <th className="py-2.5 px-4 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {report.chapterDiagnostics.map((ch) => {
-                const st = statusDisplay(ch.status);
-                return (
-                  <tr key={ch.chapterId} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3">
-                      <p className="font-semibold text-slate-900">
-                        Ch {String(ch.chapterOrder).padStart(2, '0')} · {ch.shortName}
-                      </p>
-                      <p className="text-[11px] text-slate-500">{ch.priorityTier} RRB Weightage</p>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-slate-700 tabular-nums">
-                      {ch.seen}
-                    </td>
-                    <td className="px-4 py-3 font-mono font-semibold tabular-nums">
-                      {ch.seen > 0 ? `${ch.accuracyPct}%` : '-'}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-slate-600 tabular-nums">
-                      {ch.seen > 0 ? `${ch.avgTimeSec}s` : '-'}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-rose-700 tabular-nums">
-                      {ch.negativeMarksLost > 0 ? `-${ch.negativeMarksLost}` : '-'}
-                    </td>
-                    <td className={`px-4 py-3 ${st.textClass}`}>
-                      <span className="inline-flex items-center gap-1.5">
-                        {ch.status === 'Strong' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                        {ch.status === 'Critical Weakness' && (
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                        )}
-                        {st.label}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleLaunchChapterDrill(
-                            ch.chapterId,
-                            ch.chapterName,
-                            ch.missedQuestionIds
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                      >
-                        <Play className="w-3 h-3" />
-                        Drill
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+            <tbody className="divide-y divide-[#F1F5F9]">
+              {report.chapterDiagnostics.map((ch) => (
+                <tr key={ch.chapterId} className="hover:bg-[#F8FAFC]">
+                  <td className="py-2.5 px-4">
+                    <span className="font-mono text-[#64748B] mr-1.5">
+                      {String(ch.chapterOrder).padStart(2, '0')}
+                    </span>
+                    <span className="font-semibold text-[#0F172A]">{ch.chapterName}</span>
+                  </td>
+                  <td className={`py-2.5 px-3 font-semibold ${getStatusColor(ch.status)}`}>
+                    {ch.status}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono text-[#475569] tabular-nums">
+                    {ch.seen}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#0F172A] tabular-nums">
+                    {ch.seen > 0 ? `${ch.accuracyPct}%` : '—'}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono text-[#64748B] tabular-nums">
+                    {ch.seen > 0 ? `${ch.avgTimeSec}s` : '—'}
+                  </td>
+                  <td className="py-2.5 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleLaunchChapterDrill(ch)}
+                      className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                    >
+                      Drill 12 Qs
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 };

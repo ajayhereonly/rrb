@@ -1,5 +1,18 @@
-import { ChapterMeta, MathQuestion } from '../types/exam';
+import { getSubjectLabel } from '../data';
+import { ChapterMeta, MathQuestion, SubjectId } from '../types/exam';
 import { AnalyticsBundle } from './analytics';
+
+const SUBJECT_TAG: Record<SubjectId, string> = {
+  math: 'MATH',
+  reasoning: 'REAS',
+  gs: 'GS',
+};
+
+const SUBJECT_COLOR: Record<SubjectId, string> = {
+  math: '#1D4ED8',
+  reasoning: '#7C3AED',
+  gs: '#0F766E',
+};
 
 function createHiDpiCanvas(width: number, height: number): {
   canvas: HTMLCanvasElement;
@@ -45,16 +58,18 @@ export function renderChapterWeightageChartPng(analytics: AnalyticsBundle): stri
   const width = 920;
   const height = 560;
   const { canvas, ctx } = createHiDpiCanvas(width, height);
+  const scopeLabel =
+    analytics.subjectScope === 'all'
+      ? 'Top 16 Chapters Across All 3 Subjects'
+      : `${getSubjectLabel(analytics.subjectScope)} Chapter Weightage`;
 
-  // Subtle container frame
   ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 1;
   ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
 
-  // Header
   ctx.fillStyle = '#0F172A';
-  ctx.font = '700 18px "Plus Jakarta Sans", Helvetica, Arial, sans-serif';
-  ctx.fillText('Figure 1. Chapter-Wise Question Weightage (RRB 2025-2026 All Shifts)', 24, 34);
+  ctx.font = '700 17px "Plus Jakarta Sans", Helvetica, Arial, sans-serif';
+  ctx.fillText(`Figure 1. ${scopeLabel} (RRB 2025-2026)`, 24, 34);
 
   ctx.fillStyle = '#475569';
   ctx.font = '400 12px "DM Sans", Helvetica, Arial, sans-serif';
@@ -64,33 +79,39 @@ export function renderChapterWeightageChartPng(analytics: AnalyticsBundle): stri
     54
   );
 
-  // Legend
-  const legendItems = [
-    { label: 'Very High Yield', color: '#1D4ED8' },
-    { label: 'High Yield', color: '#3B82F6' },
-    { label: 'Medium Yield', color: '#64748B' },
-  ];
-  let lx = width - 340;
+  const isAllScope = analytics.subjectScope === 'all';
+  const legendItems = isAllScope
+    ? [
+        { label: 'Mathematics', color: '#1D4ED8' },
+        { label: 'Reasoning', color: '#7C3AED' },
+        { label: 'General Studies', color: '#0F766E' },
+      ]
+    : [
+        { label: 'Very High Yield', color: '#1D4ED8' },
+        { label: 'High Yield', color: '#3B82F6' },
+        { label: 'Medium Yield', color: '#64748B' },
+      ];
+
+  let lx = width - 350;
   for (const item of legendItems) {
     ctx.fillStyle = item.color;
     ctx.fillRect(lx, 24, 12, 12);
     ctx.fillStyle = '#334155';
     ctx.font = '500 11px "DM Sans", Helvetica, Arial, sans-serif';
     ctx.fillText(item.label, lx + 17, 34);
-    lx += 110;
+    lx += 114;
   }
 
-  const items = analytics.chaptersByRank.filter((c) => c.count > 0);
+  const items = analytics.chaptersByRank.filter((c) => c.count > 0).slice(0, 16);
   const maxVal = Math.max(...items.map((c) => c.count), 1);
 
   const labelAreaX = 24;
-  const barStartX = 228;
-  const barMaxWidth = 575;
+  const barStartX = 244;
+  const barMaxWidth = 555;
   const startY = 76;
   const rowHeight = Math.min(28, (height - startY - 26) / Math.max(items.length, 1));
   const barHeight = Math.max(14, rowHeight - 9);
 
-  // Vertical gridlines
   const gridSteps = 5;
   ctx.font = '500 10px "IBM Plex Mono", monospace';
   for (let i = 0; i <= gridSteps; i++) {
@@ -112,28 +133,26 @@ export function renderChapterWeightageChartPng(analytics: AnalyticsBundle): stri
   items.forEach((ch, idx) => {
     const y = startY + idx * rowHeight;
     const barW = Math.max(6, (ch.count / maxVal) * barMaxWidth);
-    const barColor =
-      ch.priorityTier === 'Very High'
+    const barColor = isAllScope
+      ? SUBJECT_COLOR[ch.subject]
+      : ch.priorityTier === 'Very High'
         ? '#1D4ED8'
         : ch.priorityTier === 'High'
           ? '#3B82F6'
           : '#64748B';
 
-    // Rank & Chapter label
     ctx.fillStyle = '#64748B';
     ctx.font = '600 10px "IBM Plex Mono", monospace';
     ctx.fillText(`${String(idx + 1).padStart(2, '0')}.`, labelAreaX, y + barHeight - 2);
 
     ctx.fillStyle = '#0F172A';
-    ctx.font = '500 12px "DM Sans", Helvetica, Arial, sans-serif';
-    const labelText =
-      ch.shortName.length > 22 ? `${ch.shortName.slice(0, 21)}...` : ch.shortName;
+    ctx.font = '500 11.5px "DM Sans", Helvetica, Arial, sans-serif';
+    const rawName = isAllScope ? `[${SUBJECT_TAG[ch.subject]}] ${ch.shortName}` : ch.shortName;
+    const labelText = rawName.length > 24 ? `${rawName.slice(0, 23)}...` : rawName;
     ctx.fillText(labelText, labelAreaX + 26, y + barHeight - 2);
 
-    // Bar
     drawRoundedBar(ctx, barStartX, y, barW, barHeight, 3, barColor);
 
-    // Value label
     ctx.fillStyle = '#0F172A';
     ctx.font = '600 11px "IBM Plex Mono", monospace';
     ctx.fillText(`${ch.count} Qs (${ch.percentage}%)`, barStartX + barW + 10, y + barHeight - 2);
@@ -149,6 +168,10 @@ export function renderSubTopicHotspotsChartPng(analytics: AnalyticsBundle): stri
   const width = 920;
   const height = 430;
   const { canvas, ctx } = createHiDpiCanvas(width, height);
+  const subjectTitle =
+    analytics.subjectScope === 'all'
+      ? 'All 3 Subjects'
+      : getSubjectLabel(analytics.subjectScope);
 
   ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 1;
@@ -156,22 +179,21 @@ export function renderSubTopicHotspotsChartPng(analytics: AnalyticsBundle): stri
 
   ctx.fillStyle = '#0F172A';
   ctx.font = '700 17px "Plus Jakarta Sans", Helvetica, Arial, sans-serif';
-  ctx.fillText('Figure 2. Top 12 Most Repeated Specific Sub-Topics (2025-2026)', 24, 34);
+  ctx.fillText(`Figure 2. Top 12 Most Repeated Sub-Topics — ${subjectTitle} (2025-2026)`, 24, 34);
 
   ctx.fillStyle = '#475569';
   ctx.font = '400 12px "DM Sans", Helvetica, Arial, sans-serif';
   ctx.fillText(
-    'Specific recurring problem archetypes appearing repeatedly across RRB ALP, NTPC, JE, Technician & Group D shifts',
+    'Specific recurring question archetypes appearing across RRB ALP, NTPC, JE, Technician & Group D shifts',
     24,
     54
   );
 
-  // Build top 12 by taking top topics with highest chapter frequency tie-broken by subtopic count
   const items = analytics.topSubTopics.slice(0, 12);
   const maxVal = Math.max(...items.map((i) => i.count), 1);
 
-  const barStartX = 365;
-  const barMaxWidth = 435;
+  const barStartX = 385;
+  const barMaxWidth = 415;
   const startY = 76;
   const rowHeight = 28;
   const barHeight = 16;
@@ -182,31 +204,28 @@ export function renderSubTopicHotspotsChartPng(analytics: AnalyticsBundle): stri
     const barColor = idx < 4 ? '#047857' : idx < 8 ? '#0F766E' : '#475569';
 
     ctx.fillStyle = '#0F172A';
-    ctx.font = '600 11.5px "DM Sans", Helvetica, Arial, sans-serif';
+    ctx.font = '600 11px "DM Sans", Helvetica, Arial, sans-serif';
     const topicTrim =
-      st.subTopic.length > 31 ? `${st.subTopic.slice(0, 30)}...` : st.subTopic;
+      st.subTopic.length > 32 ? `${st.subTopic.slice(0, 31)}...` : st.subTopic;
     ctx.fillText(`${String(idx + 1).padStart(2, '0')}. ${topicTrim}`, 24, y + 12);
 
     ctx.fillStyle = '#64748B';
     ctx.font = '400 10.5px "DM Sans", Helvetica, Arial, sans-serif';
-    ctx.fillText(`[${st.chapterShortName}]`, 250, y + 12);
+    const chTag = `[${st.chapterShortName.slice(0, 17)}]`;
+    ctx.fillText(chTag, 258, y + 12);
 
     drawRoundedBar(ctx, barStartX, y, barW, barHeight, 3, barColor);
 
     ctx.fillStyle = '#0F172A';
     ctx.font = '600 11px "IBM Plex Mono", monospace';
-    ctx.fillText(
-      `${st.count} Qs (${st.percentage}%)`,
-      barStartX + barW + 10,
-      y + 12
-    );
+    ctx.fillText(`${st.count} Qs (${st.percentage}%)`, barStartX + barW + 10, y + 12);
   });
 
   return canvas.toDataURL('image/png');
 }
 
 /**
- * Graph 3: Exam-Wise & Domain Branch Distribution (Stacked Bar Chart PNG for PDF)
+ * Graph 3: Exam-Wise Breakdown (Adapts cleanly to Math branches, All-3-Subjects, or 2025 vs 2026 split)
  */
 export function renderExamCategoryMatrixPng(analytics: AnalyticsBundle): string {
   const width = 920;
@@ -217,27 +236,68 @@ export function renderExamCategoryMatrixPng(analytics: AnalyticsBundle): string 
   ctx.lineWidth = 1;
   ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
 
+  const isMath = analytics.subjectScope === 'math';
+  const isAll = analytics.subjectScope === 'all';
+
   ctx.fillStyle = '#0F172A';
   ctx.font = '700 17px "Plus Jakarta Sans", Helvetica, Arial, sans-serif';
-  ctx.fillText('Figure 3. Exam-Wise Mathematics Domain Breakdown (2025 vs. 2026)', 24, 34);
+  ctx.fillText(
+    isMath
+      ? 'Figure 3. Exam-Wise Mathematics Domain Breakdown (2025 vs. 2026)'
+      : isAll
+        ? 'Figure 3. Exam-Wise 3-Subject Question Distribution (Math + Reasoning + GS)'
+        : `Figure 3. Exam-Wise ${getSubjectLabel(analytics.subjectScope)} Distribution (2025 vs. 2026)`,
+    24,
+    34
+  );
 
   ctx.fillStyle = '#475569';
   ctx.font = '400 12px "DM Sans", Helvetica, Arial, sans-serif';
   ctx.fillText(
-    'Distribution of Commercial Arithmetic, Number System, Time & Motion, Advanced Math, and Statistics across each RRB Exam',
+    isMath
+      ? 'Distribution of Commercial Arithmetic, Number System, Time & Motion, Advanced Math, and Statistics across each RRB Exam'
+      : isAll
+        ? 'Comparative coverage of Mathematics, Reasoning, and General Studies across all 5 major 2025-2026 RRB CBT examinations'
+        : 'Year-wise 2025 vs. 2026 shift volume breakdown across RRB NTPC, ALP, Technician, JE, and Group D',
     24,
     54
   );
 
-  const series = [
-    { key: 'commercialArithmetic' as const, label: 'Commercial Arithmetic', color: '#1D4ED8' },
-    { key: 'numberSystemCore' as const, label: 'Number System & Core', color: '#0284C7' },
-    { key: 'advancedMath' as const, label: 'Advanced Math', color: '#047857' },
-    { key: 'timeMotion' as const, label: 'Time & Motion', color: '#B45309' },
-    { key: 'statisticsDi' as const, label: 'Statistics & DI', color: '#64748B' },
-  ];
+  type ExamSeriesKey =
+    | 'commercialArithmetic'
+    | 'numberSystemCore'
+    | 'advancedMath'
+    | 'timeMotion'
+    | 'statisticsDi'
+    | 'mathCount'
+    | 'reasoningCount'
+    | 'gsCount'
+    | 'year2025'
+    | 'year2026';
 
-  // Legend row
+  const series: { key: ExamSeriesKey; label: string; color: string }[] = isMath
+    ? [
+        { key: 'commercialArithmetic', label: 'Commercial Arithmetic', color: '#1D4ED8' },
+        { key: 'numberSystemCore', label: 'Number System & Core', color: '#0284C7' },
+        { key: 'advancedMath', label: 'Advanced Math', color: '#047857' },
+        { key: 'timeMotion', label: 'Time & Motion', color: '#B45309' },
+        { key: 'statisticsDi', label: 'Statistics & DI', color: '#64748B' },
+      ]
+    : isAll
+      ? [
+          { key: 'mathCount', label: 'Mathematics', color: '#1D4ED8' },
+          { key: 'reasoningCount', label: 'Reasoning', color: '#7C3AED' },
+          { key: 'gsCount', label: 'General Studies', color: '#0F766E' },
+        ]
+      : [
+          {
+            key: 'year2025',
+            label: '2025 RRB CBT Shifts',
+            color: analytics.subjectScope === 'reasoning' ? '#7C3AED' : '#0F766E',
+          },
+          { key: 'year2026', label: '2026 RRB CBT Shifts', color: '#0284C7' },
+        ];
+
   let lx = 24;
   for (const s of series) {
     ctx.fillStyle = s.color;
@@ -304,6 +364,9 @@ export function renderChapterMiniChartPng(
   const width = 900;
   const height = 270;
   const { canvas, ctx } = createHiDpiCanvas(width, height);
+  const subj = chapter.subject ?? 'math';
+  const primaryBar = SUBJECT_COLOR[subj];
+  const secondaryBar = subj === 'reasoning' ? '#A78BFA' : subj === 'gs' ? '#14B8A6' : '#3B82F6';
 
   ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 1;
@@ -311,7 +374,11 @@ export function renderChapterMiniChartPng(
 
   ctx.fillStyle = '#0F172A';
   ctx.font = '700 15px "Plus Jakarta Sans", Helvetica, Arial, sans-serif';
-  ctx.fillText(`Chapter ${String(chapter.order).padStart(2, '0')} Sub-Topic Frequency — ${chapter.name}`, 20, 30);
+  ctx.fillText(
+    `Chapter ${String(chapter.order).padStart(2, '0')} Sub-Topic Frequency — ${chapter.name}`,
+    20,
+    30
+  );
 
   const counts = new Map<string, number>();
   for (const q of chapterQuestions) {
@@ -336,9 +403,10 @@ export function renderChapterMiniChartPng(
     const label = topic.length > 38 ? `${topic.slice(0, 37)}...` : topic;
     ctx.fillText(label, 20, y + 13);
 
-    drawRoundedBar(ctx, barStartX, y, barW, 17, 3, idx < 2 ? '#1D4ED8' : '#3B82F6');
+    drawRoundedBar(ctx, barStartX, y, barW, 17, 3, idx < 2 ? primaryBar : secondaryBar);
 
-    const pct = chapterQuestions.length > 0 ? Math.round((count / chapterQuestions.length) * 100) : 0;
+    const pct =
+      chapterQuestions.length > 0 ? Math.round((count / chapterQuestions.length) * 100) : 0;
     ctx.fillStyle = '#0F172A';
     ctx.font = '600 11px "IBM Plex Mono", monospace';
     ctx.fillText(`${count} Qs (${pct}%)`, barStartX + barW + 10, y + 13);

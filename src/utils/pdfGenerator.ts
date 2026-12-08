@@ -1,10 +1,18 @@
 import { jsPDF } from 'jspdf';
-import { CHAPTERS, EXAM_SCHEDULES_2025_2026 } from '../data';
+import {
+  ALL_CHAPTERS,
+  EXAM_SCHEDULES_2025_2026,
+  getChaptersBySubject,
+  getSubjectLabel,
+  SUBJECT_MAP,
+} from '../data';
 import {
   ChapterMeta,
   MathQuestion,
   PdfExportConfig,
   PdfProgressState,
+  SubjectId,
+  SubjectScope,
   WeaknessDiagnosticReport,
 } from '../types/exam';
 import { computeAnalytics } from './analytics';
@@ -31,12 +39,32 @@ const COLORS = {
   surfaceMuted: [241, 245, 249] as [number, number, number],
   cobalt: [29, 78, 216] as [number, number, number],
   cobaltDark: [30, 58, 138] as [number, number, number],
+  violet: [124, 58, 237] as [number, number, number],
+  violetDark: [76, 29, 149] as [number, number, number],
+  teal: [15, 118, 110] as [number, number, number],
+  tealDark: [19, 78, 74] as [number, number, number],
   emerald: [4, 120, 87] as [number, number, number],
   emeraldBg: [236, 253, 245] as [number, number, number],
   amber: [180, 83, 9] as [number, number, number],
   amberBg: [255, 251, 235] as [number, number, number],
   white: [255, 255, 255] as [number, number, number],
 };
+
+function getScopePalette(scope: SubjectScope): {
+  primary: [number, number, number];
+  dark: [number, number, number];
+} {
+  if (scope === 'reasoning') return { primary: COLORS.violet, dark: COLORS.violetDark };
+  if (scope === 'gs') return { primary: COLORS.teal, dark: COLORS.tealDark };
+  return { primary: COLORS.cobalt, dark: COLORS.cobaltDark };
+}
+
+function inferScope(chapters: ChapterMeta[], explicitScope?: SubjectScope): SubjectScope {
+  if (explicitScope) return explicitScope;
+  const distinct = new Set(chapters.map((c) => c.subject ?? 'math'));
+  if (distinct.size === 1) return Array.from(distinct)[0];
+  return 'all';
+}
 
 function sanitize(text: string): string {
   return text
@@ -76,14 +104,15 @@ export function estimatePdfPageCount(
   config: PdfExportConfig
 ): number {
   let pages = 0;
-  if (config.includeCover) pages += 2; // Cover + TOC
-  if (config.includeAnalyticsGraphs) pages += 3; // Schedule + 2 Graph Pages
-  const chaptersWithQs = CHAPTERS.filter(
+  const chaptersWithQs = ALL_CHAPTERS.filter(
     (ch) =>
       config.selectedChapterIds.includes(ch.id) &&
       questions.some((q) => q.chapterId === ch.id)
   );
-  const perQuestionRatio = config.outputMode === 'full-solved' ? 0.36 : 0.16;
+  if (config.includeCover) pages += chaptersWithQs.length > 22 ? 3 : 2;
+  if (config.includeAnalyticsGraphs && chaptersWithQs.length > 1) pages += 3;
+
+  const perQuestionRatio = config.outputMode === 'full-solved' ? 0.34 : 0.16;
   for (const ch of chaptersWithQs) {
     const count = questions.filter((q) => q.chapterId === ch.id).length;
     pages += Math.max(1, Math.ceil(0.5 + count * perQuestionRatio));
@@ -100,7 +129,7 @@ export async function generateCompendiumPdf(
     onProgress?.({ active: true, stage, percent, detail });
   };
 
-  report('Preparing Dataset', 5, 'Filtering verified 2025-2026 RRB Mathematics shifts...');
+  report('Preparing Dataset', 5, 'Filtering verified 2025-2026 RRB CBT shifts...');
   await yieldTick();
 
   const filteredQuestions = allQuestions.filter(
@@ -110,13 +139,17 @@ export async function generateCompendiumPdf(
       config.selectedChapterIds.includes(q.chapterId)
   );
 
-  const selectedChapters = CHAPTERS.filter(
+  const selectedChapters = ALL_CHAPTERS.filter(
     (ch) =>
       config.selectedChapterIds.includes(ch.id) &&
       filteredQuestions.some((q) => q.chapterId === ch.id)
   );
 
-  const analytics = computeAnalytics(filteredQuestions);
+  const scope = inferScope(selectedChapters, config.subjectScope);
+  const scopeLabel = getSubjectLabel(scope);
+  const totalScopeChapters = getChaptersBySubject(scope).length;
+  const palette = getScopePalette(scope);
+  const analytics = computeAnalytics(filteredQuestions, scope);
   const isSingleChapter = selectedChapters.length === 1;
 
   const doc = new jsPDF({
@@ -128,7 +161,7 @@ export async function generateCompendiumPdf(
 
   const tocEntries: TocEntry[] = [];
   const pageHeaderContext = new Map<number, string>();
-  let tocPageNumber: number | null = null;
+  const tocPageNumbers: number[] = [];
 
   const registerPage = (headerLabel: string) => {
     const p = doc.getNumberOfPages();
@@ -139,37 +172,41 @@ export async function generateCompendiumPdf(
   // 1. COVER PAGE
   // =========================================================================
   if (config.includeCover) {
-    report('Composing Cover Page', 10, 'Laying out publication masthead and 2025-2026 coverage summary...');
+    report(
+      'Composing Cover Page',
+      10,
+      `Laying out ${scopeLabel} publication masthead and 2025-2026 coverage...`
+    );
     await yieldTick();
 
-    // Top Cobalt Band
-    doc.setFillColor(...COLORS.cobaltDark);
-    doc.rect(0, 0, PAGE_W, 86, 'F');
+    doc.setFillColor(...palette.dark);
+    doc.rect(0, 0, PAGE_W, 88, 'F');
+    doc.setFillColor(...palette.primary);
+    doc.rect(0, 84, PAGE_W, 4, 'F');
 
-    doc.setFillColor(...COLORS.cobalt);
-    doc.rect(0, 82, PAGE_W, 4, 'F');
-
-    // Masthead Kicker
-    doc.setTextColor(191, 219, 254);
+    doc.setTextColor(224, 231, 255);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.text('RAILWAY RECRUITMENT BOARD  |  2025 - 2026 EDITION  |  ENGLISH MEDIUM', MARGIN_X, 26);
+    doc.setFontSize(9.5);
+    doc.text(
+      sanitize(
+        `RAILWAY RECRUITMENT BOARD  |  ${scopeLabel.toUpperCase()}  |  2025 - 2026 ENGLISH EDITION`
+      ),
+      MARGIN_X,
+      25
+    );
 
-    // Main Title
     doc.setTextColor(...COLORS.white);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(26);
+    doc.setFontSize(24);
     const titleLines = doc.splitTextToSize(sanitize(config.title), CONTENT_W);
-    doc.text(titleLines, MARGIN_X, 44);
+    doc.text(titleLines, MARGIN_X, 43);
 
-    // Subtitle
     doc.setTextColor(226, 232, 240);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(12);
+    doc.setFontSize(11.5);
     const subLines = doc.splitTextToSize(sanitize(config.subtitle), CONTENT_W);
-    doc.text(subLines, MARGIN_X, 44 + titleLines.length * 10 + 4);
+    doc.text(subLines, MARGIN_X, 43 + titleLines.length * 9.5 + 4);
 
-    // Scope Overview Panel
     let y = 104;
     doc.setTextColor(...COLORS.ink);
     doc.setFont('helvetica', 'bold');
@@ -183,7 +220,7 @@ export async function generateCompendiumPdf(
 
     const statCols = [
       { label: 'EXAM YEARS', value: config.selectedYears.join(' & ') },
-      { label: 'CHAPTERS INCLUDED', value: `${selectedChapters.length} of 16` },
+      { label: 'CHAPTERS INCLUDED', value: `${selectedChapters.length} of ${totalScopeChapters}` },
       { label: 'VERIFIED QUESTIONS', value: `${filteredQuestions.length} Qs` },
       { label: 'DISTINCT SHIFTS', value: `${analytics.uniqueShiftCount} Shifts` },
     ];
@@ -197,13 +234,12 @@ export async function generateCompendiumPdf(
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(15);
-      doc.setTextColor(...COLORS.cobalt);
+      doc.setTextColor(...palette.primary);
       doc.text(sanitize(st.value), cx, y + 26);
     });
 
     y += 50;
 
-    // Examinations Covered
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(...COLORS.ink);
@@ -216,7 +252,6 @@ export async function generateCompendiumPdf(
     doc.text(sanitize(config.selectedExams.join('   |   ')), MARGIN_X, y);
     y += 12;
 
-    // Solution & Pedagogy Features
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(...COLORS.ink);
@@ -225,13 +260,15 @@ export async function generateCompendiumPdf(
 
     const features = [
       'Strictly restricted to 2025 and 2026 Railway Recruitment Board CBT papers across Shifts 1, 2, and 3.',
-      'Organized sequentially chapter-by-chapter across all official Mathematics syllabus topics.',
+      scope === 'all'
+        ? 'All-in-One 3-Subject Compendium covering Mathematics (16 ch), Reasoning (14 ch), and General Studies (12 ch).'
+        : `Organized sequentially chapter-by-chapter across all official ${scopeLabel} syllabus topics.`,
       config.outputMode === 'full-solved'
-        ? 'Every question includes full step-by-step derivation, exam-hall shortcut trick, and core formula.'
-        : 'Clean Practice Workbook layout with consolidated chapter-end Answer Keys and core formulas.',
+        ? 'Every question includes full step-by-step explanation, exam-hall shortcut/memory trick, and core formula/rule.'
+        : 'Clean Practice Workbook layout with consolidated chapter-end Verified Answer Keys.',
       config.includeAnalyticsGraphs
         ? 'Includes high-resolution Chapter Weightage, Sub-Topic Hotspot, and Exam-Wise Trend Graphs.'
-        : 'Includes chapter-level sub-topic frequency breakdown and rapid formula revision sheet.',
+        : 'Includes chapter-level sub-topic frequency breakdown and rapid revision reference sheet.',
     ];
 
     doc.setFont('helvetica', 'normal');
@@ -243,13 +280,16 @@ export async function generateCompendiumPdf(
       y += lines.length * 5.2 + 2.5;
     }
 
-    // Cover Footer
     doc.setDrawColor(...COLORS.border);
     doc.line(MARGIN_X, PAGE_H - 28, PAGE_W - MARGIN_X, PAGE_H - 28);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(...COLORS.muted);
-    doc.text('RRB Mathematics 2025-2026 Compendium  |  English Medium Publication', MARGIN_X, PAGE_H - 20);
+    doc.text(
+      sanitize(`RRB ${scopeLabel} 2025-2026 Compendium  |  English Medium Publication`),
+      MARGIN_X,
+      PAGE_H - 20
+    );
     doc.text(
       `Edition Mode: ${config.outputMode === 'full-solved' ? 'Complete Solved Edition' : 'Practice Workbook Edition'}`,
       PAGE_W - MARGIN_X,
@@ -257,22 +297,27 @@ export async function generateCompendiumPdf(
       { align: 'right' }
     );
 
-    // Reserve Page 2 for Dynamic Table of Contents (if multi-chapter)
     if (!isSingleChapter) {
-      doc.addPage();
-      tocPageNumber = doc.getNumberOfPages();
-      registerPage('Table of Contents');
+      const neededTocPages = selectedChapters.length > 22 ? 2 : 1;
+      for (let t = 0; t < neededTocPages; t++) {
+        doc.addPage();
+        tocPageNumbers.push(doc.getNumberOfPages());
+        registerPage(t === 0 ? 'Table of Contents' : 'Table of Contents (Cont.)');
+      }
     }
   }
 
   // =========================================================================
-  // 2. ANALYTICS GRAPHS & EXAM SHIFT INDEX (IF ENABLED)
+  // 2. ANALYTICS GRAPHS & EXAM SHIFT INDEX
   // =========================================================================
   if (config.includeAnalyticsGraphs && !isSingleChapter) {
-    report('Rendering Weightage Graphs', 18, 'Generating high-resolution Chapter Weightage & Sub-Topic charts...');
+    report(
+      'Rendering Weightage Graphs',
+      18,
+      `Generating high-resolution ${scopeLabel} Weightage & Sub-Topic charts...`
+    );
     await yieldTick();
 
-    // --- Exam Schedule & Shift Coverage Page ---
     doc.addPage();
     const schedPage = doc.getNumberOfPages();
     registerPage('2025-2026 RRB Exam Coverage & Shift Index');
@@ -294,20 +339,19 @@ export async function generateCompendiumPdf(
     doc.setFontSize(9.5);
     doc.setTextColor(...COLORS.secondary);
     doc.text(
-      'Summary of all major Railway Recruitment Board Computer-Based Tests conducted across 2025 and 2026 included in this compendium.',
+      'Official 2025-2026 Railway Recruitment Board Computer-Based Tests covered across Mathematics, Reasoning, and General Studies.',
       MARGIN_X,
       y
     );
     y += 10;
 
-    // Schedule Table Header
-    const colWidths = [28, 36, 16, 36, 18, 44];
-    const headers = ['Exam', 'CEN Cycle', 'Stage', 'Exam Window', 'Math Qs', 'Primary Focus'];
-    doc.setFillColor(...COLORS.cobaltDark);
+    const colWidths = [26, 32, 15, 34, 27, 44];
+    const headers = ['Exam', 'CEN Cycle', 'Stage', 'Exam Window', 'M / R / GS', 'Primary Pattern'];
+    doc.setFillColor(...palette.dark);
     doc.rect(MARGIN_X, y, CONTENT_W, 8, 'F');
     doc.setTextColor(...COLORS.white);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.2);
     let tx = MARGIN_X + 2;
     headers.forEach((h, i) => {
       doc.text(h, tx, y + 5.5);
@@ -333,7 +377,7 @@ export async function generateCompendiumPdf(
 
       doc.setTextColor(...COLORS.ink);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
+      doc.setFontSize(8.1);
       let rx = MARGIN_X + 2;
       doc.text(sanitize(row.exam), rx, y + 5);
       rx += colWidths[0];
@@ -349,9 +393,13 @@ export async function generateCompendiumPdf(
       doc.text(dateLines, rx, y + 5);
       rx += colWidths[3];
 
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(...COLORS.cobalt);
-      doc.text(`${row.mathQuestionsPerPaper} Qs`, rx, y + 5);
+      doc.setFont('courier', 'bold');
+      doc.setTextColor(...palette.primary);
+      doc.text(
+        `${row.mathQuestionsPerPaper}/${row.reasoningQuestionsPerPaper ?? 25}/${row.gsQuestionsPerPaper ?? 40}`,
+        rx,
+        y + 5
+      );
       rx += colWidths[4];
 
       doc.setFont('helvetica', 'normal');
@@ -363,29 +411,33 @@ export async function generateCompendiumPdf(
 
     y += 12;
 
-    // Domain Branch Breakdown Summary Table
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
+    doc.setFontSize(12.5);
     doc.setTextColor(...COLORS.ink);
-    doc.text('Mathematics Branch-Wise Share (2025-2026 Combined)', MARGIN_X, y);
+    doc.text(
+      sanitize(`${scopeLabel} — Domain Branch Share (2025-2026)`),
+      MARGIN_X,
+      y
+    );
     y += 7;
 
-    analytics.categorySummary.forEach((cat) => {
+    analytics.categorySummary.slice(0, 8).forEach((cat) => {
+      if (y > PAGE_H - 22) return;
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
+      doc.setFontSize(9.2);
       doc.setTextColor(...COLORS.ink);
       doc.text(sanitize(cat.category), MARGIN_X, y);
 
       doc.setFont('courier', 'bold');
-      doc.setTextColor(...COLORS.cobalt);
+      doc.setTextColor(...palette.primary);
       doc.text(`${cat.count} Qs (${cat.percentage}%)`, PAGE_W - MARGIN_X, y, { align: 'right' });
 
-      y += 2.5;
+      y += 2.3;
       doc.setFillColor(...COLORS.surfaceMuted);
-      doc.rect(MARGIN_X, y, CONTENT_W, 3.2, 'F');
-      doc.setFillColor(...COLORS.cobalt);
-      doc.rect(MARGIN_X, y, Math.max(2, (cat.percentage / 100) * CONTENT_W), 3.2, 'F');
-      y += 8.5;
+      doc.rect(MARGIN_X, y, CONTENT_W, 3, 'F');
+      doc.setFillColor(...palette.primary);
+      doc.rect(MARGIN_X, y, Math.max(2, (cat.percentage / 100) * CONTENT_W), 3, 'F');
+      y += 7.5;
     });
 
     // --- Graph Page 1: Chapter-Wise Weightage Ranking ---
@@ -403,14 +455,14 @@ export async function generateCompendiumPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(16);
     doc.setTextColor(...COLORS.ink);
-    doc.text('Topic Weightage & Exam Trend Analysis (2025-2026)', MARGIN_X, y);
+    doc.text(sanitize(`Topic Weightage & Trend Analysis — ${scopeLabel}`), MARGIN_X, y);
     y += 6;
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(...COLORS.secondary);
     doc.text(
-      'Visual breakdown identifying which Mathematics chapters and specific topics contributed the maximum questions across 2025-2026 RRB shifts.',
+      'Visual breakdown identifying which chapters and specific topics contributed maximum questions across 2025-2026 RRB shifts.',
       MARGIN_X,
       y
     );
@@ -422,7 +474,6 @@ export async function generateCompendiumPdf(
     doc.addImage(fig1Png, 'PNG', MARGIN_X, y, fig1W, fig1H);
     y += fig1H + 10;
 
-    // High-Yield Takeaways Box
     const topFive = analytics.chaptersByRank.slice(0, 5);
     const topFiveTotal = topFive.reduce((acc, c) => acc + c.count, 0);
     const topFivePct =
@@ -436,7 +487,7 @@ export async function generateCompendiumPdf(
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
-    doc.setTextColor(...COLORS.cobaltDark);
+    doc.setTextColor(...palette.dark);
     doc.text('Key Exam-Yield Insights (Top 5 Chapters)', MARGIN_X + 6, y + 8);
 
     doc.setFont('helvetica', 'normal');
@@ -458,7 +509,7 @@ export async function generateCompendiumPdf(
       doc.text(`${idx + 1}. ${sanitize(ch.name)}`, MARGIN_X + 8, iy);
 
       doc.setFont('courier', 'bold');
-      doc.setTextColor(...COLORS.cobalt);
+      doc.setTextColor(...palette.primary);
       doc.text(
         `${ch.count} Qs (${ch.percentage}%)  |  ${sanitize(ch.avgPerShift)}`,
         PAGE_W - MARGIN_X - 6,
@@ -495,46 +546,60 @@ export async function generateCompendiumPdf(
   // =========================================================================
   // 3. CHAPTER-WISE QUESTION SECTIONS
   // =========================================================================
+  let lastRenderedSubject: SubjectId | null = null;
+
   for (let chIdx = 0; chIdx < selectedChapters.length; chIdx++) {
     const chapter = selectedChapters[chIdx];
+    const chSubj: SubjectId = chapter.subject ?? 'math';
+    const chSubjMeta = SUBJECT_MAP[chSubj];
+    const chPalette = getScopePalette(chSubj);
     const chapterQuestions = filteredQuestions.filter((q) => q.chapterId === chapter.id);
     if (chapterQuestions.length === 0) continue;
 
     const pctProgress = 25 + Math.round(((chIdx + 1) / selectedChapters.length) * 65);
     report(
-      `Compiling Chapter ${String(chapter.order).padStart(2, '0')} of ${selectedChapters.length}`,
+      `Compiling ${chSubjMeta.shortName} Ch ${String(chapter.order).padStart(2, '0')} (${chIdx + 1}/${selectedChapters.length})`,
       pctProgress,
       `${chapter.name} (${chapterQuestions.length} verified questions)`
     );
     await yieldTick();
 
-    // Start each chapter cleanly on a new page (unless this is page 1 with cover disabled)
     if (!(chIdx === 0 && !config.includeCover && !config.includeAnalyticsGraphs)) {
       doc.addPage();
     }
 
     const chStartPage = doc.getNumberOfPages();
-    const chHeaderLabel = `Chapter ${String(chapter.order).padStart(2, '0')} — ${chapter.shortName}`;
+    const chHeaderLabel = `${chSubjMeta.shortName} Ch ${String(chapter.order).padStart(2, '0')} — ${chapter.shortName}`;
     registerPage(chHeaderLabel);
 
+    if (scope === 'all' && lastRenderedSubject !== chSubj) {
+      tocEntries.push({
+        label: `SECTION: ${chSubjMeta.name.toUpperCase()}`,
+        sublabel: chSubjMeta.formulaLabel,
+        page: chStartPage,
+        isSection: true,
+      });
+      lastRenderedSubject = chSubj;
+    }
+
     tocEntries.push({
-      label: `Chapter ${String(chapter.order).padStart(2, '0')}. ${chapter.name}`,
-      sublabel: `${chapterQuestions.length} Qs  |  ${chapter.priorityTier} Priority`,
+      label: `Ch ${String(chapter.order).padStart(2, '0')}. ${chapter.name}`,
+      sublabel: `${chapterQuestions.length} Qs  |  ${chapter.priorityTier}`,
       page: chStartPage,
     });
 
     let y = MARGIN_TOP + 4;
 
     // Chapter Masthead Banner
-    doc.setFillColor(...COLORS.cobaltDark);
+    doc.setFillColor(...chPalette.dark);
     doc.roundedRect(MARGIN_X, y, CONTENT_W, 22, 2, 2, 'F');
 
-    doc.setTextColor(191, 219, 254);
+    doc.setTextColor(224, 231, 255);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.2);
     doc.text(
       sanitize(
-        `CHAPTER ${String(chapter.order).padStart(2, '0')}   |   ${chapter.category.toUpperCase()}   |   ${chapter.priorityTier.toUpperCase()} PRIORITY`
+        `${chSubjMeta.name.toUpperCase()}  |  CHAPTER ${String(chapter.order).padStart(2, '0')}  |  ${chapter.category.toUpperCase()}`
       ),
       MARGIN_X + 5,
       y + 7
@@ -542,22 +607,18 @@ export async function generateCompendiumPdf(
 
     doc.setTextColor(...COLORS.white);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
+    doc.setFontSize(13.5);
     doc.text(sanitize(chapter.name), MARGIN_X + 5, y + 16);
 
     doc.setFont('courier', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(226, 232, 240);
-    doc.text(
-      `${chapterQuestions.length} Questions`,
-      MARGIN_X + CONTENT_W - 5,
-      y + 15.5,
-      { align: 'right' }
-    );
+    doc.text(`${chapterQuestions.length} Questions`, MARGIN_X + CONTENT_W - 5, y + 15.5, {
+      align: 'right',
+    });
 
     y += 27;
 
-    // Chapter Summary Line
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(...COLORS.secondary);
@@ -565,7 +626,6 @@ export async function generateCompendiumPdf(
     doc.text(summaryLines, MARGIN_X, y);
     y += summaryLines.length * 4.5 + 4;
 
-    // Single-chapter mini graph if exporting an individual chapter PDF
     if (isSingleChapter && config.includeAnalyticsGraphs) {
       const miniPng = renderChapterMiniChartPng(chapter, chapterQuestions);
       const miniH = (270 / 900) * CONTENT_W;
@@ -573,9 +633,21 @@ export async function generateCompendiumPdf(
       y += miniH + 6;
     }
 
-    // Core Formula Quick-Reference Box
+    // Core Formula / Logic Rules / Key Revision Facts Box
     if (config.includeFormulaSheets && chapter.coreFormulas.length > 0) {
-      const boxH = 8 + chapter.coreFormulas.length * 5.6 + 3;
+      const formulaRefHeading =
+        chSubj === 'reasoning'
+          ? 'CHAPTER CORE LOGIC RULES'
+          : chSubj === 'gs'
+            ? 'CHAPTER KEY REVISION FACTS & NCERT FORMULAS'
+            : 'CHAPTER CORE FORMULA REFERENCE';
+
+      const wrappedExprs = chapter.coreFormulas.map((f) =>
+        doc.splitTextToSize(sanitize(f.expression), CONTENT_W - 58)
+      );
+      const totalExprLines = wrappedExprs.reduce((acc, lines) => acc + Math.max(1, lines.length), 0);
+      const boxH = 9 + totalExprLines * 4.6 + chapter.coreFormulas.length * 1.4 + 3;
+
       if (y + boxH > PAGE_H - MARGIN_BOTTOM) {
         doc.addPage();
         registerPage(chHeaderLabel);
@@ -588,41 +660,47 @@ export async function generateCompendiumPdf(
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
-      doc.setTextColor(...COLORS.cobaltDark);
-      doc.text('CHAPTER CORE FORMULA REFERENCE', MARGIN_X + 4, y + 6);
+      doc.setTextColor(...chPalette.dark);
+      doc.text(formulaRefHeading, MARGIN_X + 4, y + 6);
 
       let fy = y + 12;
-      chapter.coreFormulas.forEach((f) => {
+      chapter.coreFormulas.forEach((f, idx) => {
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8.2);
+        doc.setFontSize(8.1);
         doc.setTextColor(...COLORS.ink);
         doc.text(`${sanitize(f.label)}:`, MARGIN_X + 4, fy);
 
         doc.setFont('courier', 'normal');
-        doc.setFontSize(8);
+        doc.setFontSize(7.8);
         doc.setTextColor(...COLORS.secondary);
-        doc.text(sanitize(f.expression), MARGIN_X + 54, fy);
-        fy += 5.4;
+        const exprLines = wrappedExprs[idx];
+        doc.text(exprLines, MARGIN_X + 54, fy);
+        fy += Math.max(1, exprLines.length) * 4.5 + 1.5;
       });
 
       y += boxH + 7;
     }
 
-    // Render Each Question
+    const trickPrefix = `${chSubjMeta.trickLabel}:`;
+    const formulaPrefix =
+      chSubj === 'reasoning'
+        ? 'Core Logic Rule:'
+        : chSubj === 'gs'
+          ? 'Exam Key Fact:'
+          : 'Key Formula:';
+
     for (let qIdx = 0; qIdx < chapterQuestions.length; qIdx++) {
       const q = chapterQuestions[qIdx];
       const qNumLabel = `Q${qIdx + 1}.`;
 
-      // Pre-measure question block so question & options never split awkwardly
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
+      doc.setFontSize(9.8);
       const qTextLines = doc.splitTextToSize(`${qNumLabel} ${sanitize(q.questionText)}`, CONTENT_W - 2);
 
       const maxOptLen = Math.max(...q.options.map((o) => sanitize(o).length));
       const useTwoColOptions = maxOptLen <= 28;
       const optionsHeight = useTwoColOptions ? 11.5 : q.options.length * 5.2 + 2;
 
-      // Measure solution height if full-solved
       let solutionHeight = 0;
       const stepLinesList: string[][] = [];
       let trickLines: string[] = [];
@@ -632,52 +710,40 @@ export async function generateCompendiumPdf(
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.8);
         for (let s = 0; s < q.stepByStep.length; s++) {
-          const sl = doc.splitTextToSize(
-            `${s + 1}. ${sanitize(q.stepByStep[s])}`,
-            CONTENT_W - 8
-          );
+          const sl = doc.splitTextToSize(`${s + 1}. ${sanitize(q.stepByStep[s])}`, CONTENT_W - 8);
           stepLinesList.push(sl);
           solutionHeight += sl.length * 4.2 + 1;
         }
-        trickLines = doc.splitTextToSize(`Shortcut Trick: ${sanitize(q.shortcutTrick)}`, CONTENT_W - 10);
-        formulaLines = doc.splitTextToSize(`Key Formula: ${sanitize(q.formula)}`, CONTENT_W - 10);
+        trickLines = doc.splitTextToSize(`${trickPrefix} ${sanitize(q.shortcutTrick)}`, CONTENT_W - 10);
+        formulaLines = doc.splitTextToSize(`${formulaPrefix} ${sanitize(q.formula)}`, CONTENT_W - 10);
         solutionHeight +=
-          7 + // Answer header
-          5 + // Step heading
-          trickLines.length * 4.2 +
-          6 + // Trick box pad
-          formulaLines.length * 4.1 +
-          6;
+          7 + 5 + trickLines.length * 4.2 + 6 + formulaLines.length * 4.1 + 6;
       }
 
       const headerAndPromptH = 5.5 + qTextLines.length * 4.8 + optionsHeight + 4;
       const totalBlockH = headerAndPromptH + solutionHeight + 5;
 
-      // If whole block fits on fresh page and doesn't fit on current page, push cleanly to next page
       if (y + totalBlockH > PAGE_H - MARGIN_BOTTOM && y > MARGIN_TOP + 26) {
         doc.addPage();
         registerPage(chHeaderLabel);
         y = MARGIN_TOP + 5;
       }
 
-      // Unboxed Metadata Kicker Line
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.8);
-      doc.setTextColor(...COLORS.cobalt);
+      doc.setTextColor(...chPalette.primary);
       const metaText = sanitize(
         `${q.exam} ${q.stage}  |  ${q.examDate}  |  ${q.shift}  |  ${q.subTopic}  |  ${q.difficulty}`
       );
       doc.text(metaText, MARGIN_X, y);
       y += 4.8;
 
-      // Question Statement
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.8);
       doc.setTextColor(...COLORS.ink);
       doc.text(qTextLines, MARGIN_X, y);
       y += qTextLines.length * 4.7 + 1.5;
 
-      // Options
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9.2);
       if (useTwoColOptions) {
@@ -698,37 +764,34 @@ export async function generateCompendiumPdf(
           const isAns = config.outputMode === 'full-solved' && oi === q.correctIndex;
           doc.setFont('helvetica', isAns ? 'bold' : 'normal');
           doc.setTextColor(...(isAns ? COLORS.emerald : COLORS.secondary));
-          doc.text(`(${OPTION_LABELS[oi]}) ${sanitize(opt)}`, MARGIN_X + 2, y);
-          y += 4.9;
+          const optLines = doc.splitTextToSize(`(${OPTION_LABELS[oi]}) ${sanitize(opt)}`, CONTENT_W - 4);
+          doc.text(optLines, MARGIN_X + 2, y);
+          y += optLines.length * 4.7 + 0.5;
         });
         y += 1.5;
       }
 
-      // Full Solved Details
       if (config.outputMode === 'full-solved') {
-        // Check page room before drawing solution
-        if (y + solutionHeight > PAGE_H - MARGIN_BOTTOM) {
+        if (y + Math.min(solutionHeight, 50) > PAGE_H - MARGIN_BOTTOM) {
           doc.addPage();
           registerPage(chHeaderLabel);
           y = MARGIN_TOP + 5;
         }
 
-        // Answer key line
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
         doc.setTextColor(...COLORS.emerald);
-        doc.text(
+        const ansLines = doc.splitTextToSize(
           `Correct Answer: (${OPTION_LABELS[q.correctIndex]}) ${sanitize(q.options[q.correctIndex])}`,
-          MARGIN_X + 2,
-          y
+          CONTENT_W - 4
         );
-        y += 5;
+        doc.text(ansLines, MARGIN_X + 2, y);
+        y += ansLines.length * 4.6 + 1;
 
-        // Step-by-step derivation
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(8.5);
         doc.setTextColor(...COLORS.ink);
-        doc.text('Step-by-Step Solution:', MARGIN_X + 2, y);
+        doc.text(chSubj === 'gs' ? 'Detailed Explanation:' : 'Step-by-Step Solution:', MARGIN_X + 2, y);
         y += 4.3;
 
         doc.setFont('helvetica', 'normal');
@@ -745,7 +808,6 @@ export async function generateCompendiumPdf(
         }
         y += 1.5;
 
-        // Shortcut Trick Box
         const trickBoxH = trickLines.length * 4.1 + 4.5;
         if (y + trickBoxH + 10 > PAGE_H - MARGIN_BOTTOM) {
           doc.addPage();
@@ -762,7 +824,6 @@ export async function generateCompendiumPdf(
         doc.text(trickLines, MARGIN_X + 5, y + 4.3);
         y += trickBoxH + 2.2;
 
-        // Formula Line
         doc.setFont('courier', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(...COLORS.muted);
@@ -770,13 +831,11 @@ export async function generateCompendiumPdf(
         y += formulaLines.length * 4 + 3;
       }
 
-      // Hairline Divider between questions
       doc.setDrawColor(...COLORS.border);
       doc.line(MARGIN_X, y, PAGE_W - MARGIN_X, y);
       y += 5;
     }
 
-    // Practice Workbook Mode: Consolidated Chapter Answer Key
     if (config.outputMode === 'practice-workbook') {
       const keyRows = Math.ceil(chapterQuestions.length / 5);
       const keyBoxH = 12 + keyRows * 5.8;
@@ -816,64 +875,86 @@ export async function generateCompendiumPdf(
   }
 
   // =========================================================================
-  // 4. POPULATE DYNAMIC TABLE OF CONTENTS ON PAGE 2
+  // 4. POPULATE DYNAMIC TABLE OF CONTENTS (1 OR 2 PAGES)
   // =========================================================================
-  if (tocPageNumber !== null) {
+  if (tocPageNumbers.length > 0) {
     report('Finalizing Table of Contents', 93, 'Indexing exact chapter page numbers...');
     await yieldTick();
 
-    doc.setPage(tocPageNumber);
-    let y = MARGIN_TOP + 6;
+    let tocIdx = 0;
+    let currentTocSlot = 0;
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(17);
-    doc.setTextColor(...COLORS.ink);
-    doc.text('Table of Contents', MARGIN_X, y);
-    y += 6;
+    const startTocPage = (slot: number) => {
+      doc.setPage(tocPageNumbers[slot]);
+      let ty = MARGIN_TOP + 6;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.setTextColor(...COLORS.ink);
+      doc.text(slot === 0 ? 'Table of Contents' : 'Table of Contents (Continued)', MARGIN_X, ty);
+      ty += 6;
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(...COLORS.secondary);
-    doc.text(
-      `Complete 2025-2026 RRB Mathematics index across ${selectedChapters.length} chapters and ${filteredQuestions.length} verified questions.`,
-      MARGIN_X,
-      y
-    );
-    y += 10;
+      if (slot === 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.2);
+        doc.setTextColor(...COLORS.secondary);
+        doc.text(
+          sanitize(
+            `Complete 2025-2026 RRB ${scopeLabel} index across ${selectedChapters.length} chapters and ${filteredQuestions.length} verified questions.`
+          ),
+          MARGIN_X,
+          ty
+        );
+        ty += 8;
+      }
 
-    doc.setDrawColor(...COLORS.cobalt);
-    doc.setLineWidth(0.5);
-    doc.line(MARGIN_X, y, PAGE_W - MARGIN_X, y);
-    doc.setLineWidth(0.2);
-    y += 7;
+      doc.setDrawColor(...palette.primary);
+      doc.setLineWidth(0.5);
+      doc.line(MARGIN_X, ty, PAGE_W - MARGIN_X, ty);
+      doc.setLineWidth(0.2);
+      return ty + 6.5;
+    };
 
-    for (const entry of tocEntries) {
-      if (y > PAGE_H - 22) break;
+    let y = startTocPage(0);
+    const compactRow = tocEntries.length > 26;
 
+    while (tocIdx < tocEntries.length) {
+      if (y > PAGE_H - 20) {
+        if (currentTocSlot + 1 < tocPageNumbers.length) {
+          currentTocSlot++;
+          y = startTocPage(currentTocSlot);
+        } else {
+          break;
+        }
+      }
+
+      const entry = tocEntries[tocIdx];
       doc.setFont('helvetica', entry.isSection ? 'bold' : 'normal');
-      doc.setFontSize(entry.isSection ? 9.8 : 9.3);
-      doc.setTextColor(...(entry.isSection ? COLORS.cobaltDark : COLORS.ink));
-      doc.text(sanitize(entry.label), MARGIN_X, y);
+      doc.setFontSize(entry.isSection ? (compactRow ? 8.8 : 9.6) : compactRow ? 8.3 : 9.1);
+      doc.setTextColor(...(entry.isSection ? palette.dark : COLORS.ink));
+      const trimmedLabel =
+        entry.label.length > 52 ? `${entry.label.slice(0, 51)}...` : entry.label;
+      doc.text(sanitize(trimmedLabel), MARGIN_X, y);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
+      doc.setFontSize(compactRow ? 7.4 : 8);
       doc.setTextColor(...COLORS.muted);
-      doc.text(sanitize(entry.sublabel), MARGIN_X + 106, y);
+      doc.text(sanitize(entry.sublabel), MARGIN_X + 114, y);
 
       doc.setFont('courier', 'bold');
-      doc.setFontSize(9.3);
+      doc.setFontSize(compactRow ? 8.4 : 9.1);
       doc.setTextColor(...COLORS.ink);
       doc.text(`p. ${entry.page}`, PAGE_W - MARGIN_X, y, { align: 'right' });
 
-      y += 2.2;
+      y += compactRow ? 1.8 : 2.2;
       doc.setDrawColor(241, 245, 249);
       doc.line(MARGIN_X, y, PAGE_W - MARGIN_X, y);
-      y += 6.2;
+      y += compactRow ? 4.9 : 6.0;
+      tocIdx++;
     }
   }
 
   // =========================================================================
-  // 5. RUNNING HEADERS & FOOTERS ON ALL CONTENT PAGES
+  // 5. RUNNING HEADERS & FOOTERS
   // =========================================================================
   report('Stamping Page Numbers', 97, 'Adding running headers and page numbering...');
   await yieldTick();
@@ -884,21 +965,23 @@ export async function generateCompendiumPdf(
   for (let p = startHeaderPage; p <= totalPages; p++) {
     doc.setPage(p);
 
-    // Header
     doc.setDrawColor(...COLORS.border);
     doc.setLineWidth(0.25);
     doc.line(MARGIN_X, 13, PAGE_W - MARGIN_X, 13);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.8);
+    doc.setFontSize(7.6);
     doc.setTextColor(...COLORS.muted);
-    doc.text('RRB MATHEMATICS 2025-2026 COMPENDIUM (ENGLISH)', MARGIN_X, 10.5);
+    doc.text(
+      sanitize(`RRB ${scopeLabel.toUpperCase()} 2025-2026 COMPENDIUM (ENGLISH)`),
+      MARGIN_X,
+      10.5
+    );
 
     const ctxLabel = pageHeaderContext.get(p) || '';
     doc.setFont('helvetica', 'normal');
     doc.text(ctxLabel, PAGE_W - MARGIN_X, 10.5, { align: 'right' });
 
-    // Footer
     doc.line(MARGIN_X, PAGE_H - 13, PAGE_W - MARGIN_X, PAGE_H - 13);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
@@ -927,15 +1010,18 @@ export async function generateCompendiumPdf(
   };
 }
 
-export function buildMasterPdfConfig(): PdfExportConfig {
+export function buildSubjectMasterPdfConfig(subject: SubjectId): PdfExportConfig {
+  const meta = SUBJECT_MAP[subject];
+  const chapters = getChaptersBySubject(subject);
+  const slug = subject === 'math' ? 'Mathematics' : subject === 'reasoning' ? 'Reasoning' : 'General_Studies';
   return {
-    title: 'RRB Mathematics 2025-2026 Complete Chapter-Wise Compendium',
-    subtitle:
-      'All Major CBT Shifts (ALP, Technician, NTPC, JE & Group D) with Topic Weightage Graphs, Step-by-Step Solutions, Shortcut Tricks & Formulas — English Edition',
-    filename: 'RRB_Mathematics_2025_2026_Complete_Compendium.pdf',
+    title: `RRB ${meta.name} 2025-2026 Complete Chapter-Wise Compendium`,
+    subtitle: `All Major CBT Shifts (ALP, Technician, NTPC, JE & Group D) with Topic Weightage Graphs, Step-by-Step Explanations, ${meta.trickLabel}s & ${meta.formulaLabel} — English Edition`,
+    filename: `RRB_${slug}_2025_2026_Master_Compendium.pdf`,
+    subjectScope: subject,
     selectedExams: ['RRB NTPC', 'RRB ALP', 'RRB Technician', 'RRB JE', 'RRB Group D'],
     selectedYears: [2025, 2026],
-    selectedChapterIds: CHAPTERS.map((c) => c.id),
+    selectedChapterIds: chapters.map((c) => c.id),
     includeCover: true,
     includeAnalyticsGraphs: true,
     includeFormulaSheets: true,
@@ -943,13 +1029,37 @@ export function buildMasterPdfConfig(): PdfExportConfig {
   };
 }
 
-export function buildSingleChapterPdfConfig(chapter: ChapterMeta): PdfExportConfig {
-  const safeSlug = chapter.shortName.replace(/[^a-zA-Z0-9]+/g, '_');
+export function buildAllInOneMasterPdfConfig(): PdfExportConfig {
   return {
-    title: `Chapter ${String(chapter.order).padStart(2, '0')}: ${chapter.name}`,
+    title: 'RRB 2025-2026 All-in-One 3-Subject Master Compendium',
     subtitle:
-      'RRB Mathematics 2025-2026 Shift-Wise Verified Questions with Sub-Topic Weightage Graph, Step-by-Step Solutions, Shortcut Tricks & Formula Sheet (English)',
-    filename: `RRB_Math_2025_2026_Ch${String(chapter.order).padStart(2, '0')}_${safeSlug}.pdf`,
+      'Complete Mathematics (16 Ch) + Reasoning (14 Ch) + General Studies (12 Ch) Across All 2025-2026 Shifts with Weightage Graphs, Step-by-Step Solutions & Revision Sheets — English Edition',
+    filename: 'RRB_2025_2026_All_3_Subjects_Master_Compendium.pdf',
+    subjectScope: 'all',
+    selectedExams: ['RRB NTPC', 'RRB ALP', 'RRB Technician', 'RRB JE', 'RRB Group D'],
+    selectedYears: [2025, 2026],
+    selectedChapterIds: ALL_CHAPTERS.map((c) => c.id),
+    includeCover: true,
+    includeAnalyticsGraphs: true,
+    includeFormulaSheets: true,
+    outputMode: 'full-solved',
+  };
+}
+
+export function buildMasterPdfConfig(): PdfExportConfig {
+  return buildAllInOneMasterPdfConfig();
+}
+
+export function buildSingleChapterPdfConfig(chapter: ChapterMeta): PdfExportConfig {
+  const subj = chapter.subject ?? 'math';
+  const meta = SUBJECT_MAP[subj];
+  const safeSlug = chapter.shortName.replace(/[^a-zA-Z0-9]+/g, '_');
+  const subjSlug = subj === 'math' ? 'Math' : subj === 'reasoning' ? 'Reasoning' : 'GS';
+  return {
+    title: `${meta.name} Ch ${String(chapter.order).padStart(2, '0')}: ${chapter.name}`,
+    subtitle: `RRB ${meta.name} 2025-2026 Shift-Wise Verified Questions with Sub-Topic Weightage Graph, Step-by-Step Explanations, ${meta.trickLabel}s & ${meta.formulaLabel} (English)`,
+    filename: `RRB_${subjSlug}_2025_2026_Ch${String(chapter.order).padStart(2, '0')}_${safeSlug}.pdf`,
+    subjectScope: subj,
     selectedExams: ['RRB NTPC', 'RRB ALP', 'RRB Technician', 'RRB JE', 'RRB Group D'],
     selectedYears: [2025, 2026],
     selectedChapterIds: [chapter.id],
@@ -963,14 +1073,21 @@ export function buildSingleChapterPdfConfig(chapter: ChapterMeta): PdfExportConf
 export async function generateWeakAreaRecoveryPdf(
   reportData: WeaknessDiagnosticReport,
   allQuestions: MathQuestion[],
-  learnerName: string,
   onProgress?: (state: PdfProgressState) => void
 ): Promise<{ pageCount: number; questionCount: number; filename: string }> {
   const report = (stage: string, percent: number, detail: string) => {
     onProgress?.({ active: true, stage, percent, detail });
   };
 
-  report('Compiling Weakness Profile', 12, 'Analyzing chapter accuracy, timing, and error patterns...');
+  const subj = reportData.subject ?? 'math';
+  const subjMeta = SUBJECT_MAP[subj];
+  const palette = getScopePalette(subj);
+
+  report(
+    'Compiling Weakness Profile',
+    12,
+    `Analyzing ${subjMeta.name} chapter accuracy, timing, and error patterns...`
+  );
   await yieldTick();
 
   const doc = new jsPDF({
@@ -991,34 +1108,33 @@ export async function generateWeakAreaRecoveryPdf(
     year: 'numeric',
   });
 
-  // PAGE 1: PERSONALIZED DIAGNOSTIC SUMMARY & DIFFICULTY BREAKDOWN
-  registerPage('Weakness Diagnostic Summary');
+  registerPage(`${subjMeta.name} Weakness Diagnostic Summary`);
 
-  doc.setFillColor(...COLORS.cobaltDark);
+  doc.setFillColor(...palette.dark);
   doc.rect(0, 0, PAGE_W, 52, 'F');
-  doc.setFillColor(...COLORS.cobalt);
+  doc.setFillColor(...palette.primary);
   doc.rect(0, 49, PAGE_W, 3, 'F');
 
-  doc.setTextColor(191, 219, 254);
+  doc.setTextColor(224, 231, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.text(
-    sanitize(`RRB MATHEMATICS 2025-2026  |  PERSONALIZED RECOVERY EDITION  |  ${todayStr}`),
+    sanitize(`RRB ${subjMeta.name.toUpperCase()} 2025-2026  |  PERSONALIZED RECOVERY EDITION  |  ${todayStr}`),
     MARGIN_X,
     16
   );
 
   doc.setTextColor(...COLORS.white);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(20);
-  doc.text('Weak-Area Recovery & 7-Day Study Plan', MARGIN_X, 29);
+  doc.setFontSize(19.5);
+  doc.text(sanitize(`${subjMeta.name} Weak-Area & 7-Day Recovery Plan`), MARGIN_X, 29);
 
   doc.setTextColor(226, 232, 240);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   doc.text(
     sanitize(
-      `Prepared for: ${learnerName || 'RRB Aspirant'}   |   Status: ${reportData.readinessLabel} (${reportData.readinessScore}/100)`
+      `Readiness Status: ${reportData.readinessLabel} (${reportData.readinessScore}/100)   |   Based on ${reportData.totalTestsTaken} Tests`
     ),
     MARGIN_X,
     40
@@ -1031,7 +1147,7 @@ export async function generateWeakAreaRecoveryPdf(
   doc.roundedRect(MARGIN_X, y, CONTENT_W, 28, 2, 2, 'FD');
 
   const kpis = [
-    { label: 'TESTS COMPLETED', value: `${reportData.totalTestsTaken}` },
+    { label: 'TESTS ANALYZED', value: `${reportData.totalTestsTaken}` },
     { label: 'OVERALL ACCURACY', value: `${reportData.overallAccuracyPct}%` },
     { label: 'AVG TIME / Q', value: `${reportData.overallAvgTimeSec}s` },
     { label: 'NEG MARKS LOST', value: `-${reportData.totalNegativeMarksLost}` },
@@ -1046,19 +1162,18 @@ export async function generateWeakAreaRecoveryPdf(
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
-    doc.setTextColor(...COLORS.cobalt);
+    doc.setTextColor(...palette.primary);
     doc.text(sanitize(k.value), cx, y + 20);
   });
   y += 38;
 
-  // Difficulty Tier Readiness
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11.5);
   doc.setTextColor(...COLORS.ink);
   doc.text('Difficulty Tier Readiness (Easy vs. Medium vs. Hard)', MARGIN_X, y);
   y += 6;
 
-  doc.setFillColor(...COLORS.cobaltDark);
+  doc.setFillColor(...palette.dark);
   doc.rect(MARGIN_X, y, CONTENT_W, 7.5, 'F');
   doc.setTextColor(...COLORS.white);
   doc.setFont('helvetica', 'bold');
@@ -1106,11 +1221,10 @@ export async function generateWeakAreaRecoveryPdf(
 
   y += 10;
 
-  // Priority Weak Chapters Table
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11.5);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Priority Chapters Diagnosed for Immediate Recovery', MARGIN_X, y);
+  doc.text(`Priority ${subjMeta.name} Chapters Diagnosed for Immediate Recovery`, MARGIN_X, y);
   y += 6;
 
   const focusList =
@@ -1118,7 +1232,7 @@ export async function generateWeakAreaRecoveryPdf(
       ? reportData.topWeakChapters
       : reportData.chapterDiagnostics.slice(0, 6);
 
-  doc.setFillColor(...COLORS.cobaltDark);
+  doc.setFillColor(...palette.dark);
   doc.rect(MARGIN_X, y, CONTENT_W, 7.5, 'F');
   doc.setTextColor(...COLORS.white);
   doc.setFont('helvetica', 'bold');
@@ -1201,23 +1315,25 @@ export async function generateWeakAreaRecoveryPdf(
   }
 
   // PAGE 2: DAILY 7-DAY RECOVERY SCHEDULE
-  report('Building 7-Day Schedule', 38, 'Formatting daily tasks, focus topics, and timed targets...');
+  report('Building 7-Day Schedule', 38, `Formatting daily ${subjMeta.name} tasks and timed drills...`);
   await yieldTick();
 
   doc.addPage();
-  registerPage('Daily 7-Day Recovery Schedule');
+  registerPage(`Daily 7-Day ${subjMeta.name} Recovery Schedule`);
   y = MARGIN_TOP + 4;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Daily 7-Day Personalized Recovery Schedule', MARGIN_X, y);
+  doc.text(sanitize(`Daily 7-Day ${subjMeta.name} Recovery Schedule`), MARGIN_X, y);
   y += 5.5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(...COLORS.secondary);
   doc.text(
-    'Follow these 7 daily sessions sequentially to eliminate negative marks and raise speed across weak RRB chapters.',
+    sanitize(
+      `Follow these 7 daily ${subjMeta.name} sessions sequentially to eliminate negative marks and raise speed across weak chapters.`
+    ),
     MARGIN_X,
     y
   );
@@ -1228,7 +1344,7 @@ export async function generateWeakAreaRecoveryPdf(
     const cardH = 14 + objLines.length * 4.2 + day.tasks.length * 5.2 + 5;
     if (y + cardH > PAGE_H - MARGIN_BOTTOM) {
       doc.addPage();
-      registerPage('Daily 7-Day Recovery Schedule');
+      registerPage(`Daily 7-Day ${subjMeta.name} Recovery Schedule`);
       y = MARGIN_TOP + 5;
     }
 
@@ -1238,7 +1354,7 @@ export async function generateWeakAreaRecoveryPdf(
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.6);
-    doc.setTextColor(...COLORS.cobaltDark);
+    doc.setTextColor(...palette.dark);
     doc.text(sanitize(`${day.dayLabel}: ${day.title}`), MARGIN_X + 4, y + 6.5);
 
     doc.setFont('courier', 'bold');
@@ -1268,28 +1384,32 @@ export async function generateWeakAreaRecoveryPdf(
     y += cardH + 4;
   }
 
-  // PAGE 3+: CORE FORMULAS & TARGETED WEAK-AREA SOLVED DRILL
-  report('Compiling Weak-Area Drill', 65, 'Adding formula sheets and targeted solved questions...');
+  // PAGE 3+: REVISION SHEETS & TARGETED WEAK-AREA SOLVED DRILL
+  report('Compiling Weak-Area Drill', 65, `Adding ${subjMeta.formulaLabel.toLowerCase()} and targeted solved questions...`);
   await yieldTick();
 
   const weakChapterIds = focusList.slice(0, 4).map((c) => c.chapterId);
-  const weakChapterMetas = CHAPTERS.filter((c) => weakChapterIds.includes(c.id));
+  const weakChapterMetas = getChaptersBySubject(subj).filter((c) => weakChapterIds.includes(c.id));
 
   doc.addPage();
-  registerPage('Weak Chapter Formula Sheets');
+  registerPage(`Weak Chapter ${subjMeta.formulaLabel}`);
   y = MARGIN_TOP + 4;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Rapid Formula Revision — Your Top Focus Chapters', MARGIN_X, y);
+  doc.text(sanitize(`Rapid ${subjMeta.formulaLabel} — Your Top Focus Chapters`), MARGIN_X, y);
   y += 8;
 
   for (const ch of weakChapterMetas) {
-    const boxH = 9 + ch.coreFormulas.length * 5.6 + 3;
+    const wrappedExprs = ch.coreFormulas.map((f) =>
+      doc.splitTextToSize(sanitize(f.expression), CONTENT_W - 60)
+    );
+    const totalLines = wrappedExprs.reduce((acc, l) => acc + Math.max(1, l.length), 0);
+    const boxH = 10 + totalLines * 4.6 + ch.coreFormulas.length * 1.4 + 3;
     if (y + boxH > PAGE_H - MARGIN_BOTTOM) {
       doc.addPage();
-      registerPage('Weak Chapter Formula Sheets');
+      registerPage(`Weak Chapter ${subjMeta.formulaLabel}`);
       y = MARGIN_TOP + 5;
     }
 
@@ -1299,21 +1419,21 @@ export async function generateWeakAreaRecoveryPdf(
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.2);
-    doc.setTextColor(...COLORS.cobaltDark);
+    doc.setTextColor(...palette.dark);
     doc.text(sanitize(`Ch ${String(ch.order).padStart(2, '0')} — ${ch.name}`), MARGIN_X + 4, y + 6.5);
 
     let fy = y + 12.5;
-    ch.coreFormulas.forEach((f) => {
+    ch.coreFormulas.forEach((f, idx) => {
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
+      doc.setFontSize(8.1);
       doc.setTextColor(...COLORS.ink);
       doc.text(`${sanitize(f.label)}:`, MARGIN_X + 4, fy);
 
       doc.setFont('courier', 'normal');
-      doc.setFontSize(8);
+      doc.setFontSize(7.8);
       doc.setTextColor(...COLORS.secondary);
-      doc.text(sanitize(f.expression), MARGIN_X + 56, fy);
-      fy += 5.4;
+      doc.text(wrappedExprs[idx], MARGIN_X + 56, fy);
+      fy += Math.max(1, wrappedExprs[idx].length) * 4.5 + 1.5;
     });
 
     y += boxH + 5;
@@ -1333,7 +1453,7 @@ export async function generateWeakAreaRecoveryPdf(
   for (const chId of weakChapterIds) {
     const chQs = allQuestions.filter((q) => q.chapterId === chId && !seenQ.has(q.id));
     for (const q of chQs.slice(0, 6)) {
-      if (drillQuestions.length >= 28) break;
+      if (drillQuestions.length >= 24) break;
       drillQuestions.push(q);
       seenQ.add(q.id);
     }
@@ -1364,7 +1484,10 @@ export async function generateWeakAreaRecoveryPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.6);
     const qLines = doc.splitTextToSize(`Q${idx + 1}. ${sanitize(q.questionText)}`, CONTENT_W - 2);
-    const trickLines = doc.splitTextToSize(`Shortcut Trick: ${sanitize(q.shortcutTrick)}`, CONTENT_W - 10);
+    const trickLines = doc.splitTextToSize(
+      `${subjMeta.trickLabel}: ${sanitize(q.shortcutTrick)}`,
+      CONTENT_W - 10
+    );
     const estH = 38 + qLines.length * 4.8 + q.stepByStep.length * 4.8 + trickLines.length * 4.2;
 
     if (y + estH > PAGE_H - MARGIN_BOTTOM && y > MARGIN_TOP + 22) {
@@ -1375,7 +1498,7 @@ export async function generateWeakAreaRecoveryPdf(
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.8);
-    doc.setTextColor(...(isMissed ? ([190, 18, 60] as [number, number, number]) : COLORS.cobalt));
+    doc.setTextColor(...(isMissed ? ([190, 18, 60] as [number, number, number]) : palette.primary));
     doc.text(
       sanitize(
         `${isMissed ? 'PREVIOUSLY MISSED  |  ' : ''}${q.subTopic}  |  ${q.difficulty}  |  ${q.exam} ${q.stage}`
@@ -1449,7 +1572,11 @@ export async function generateWeakAreaRecoveryPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.8);
     doc.setTextColor(...COLORS.muted);
-    doc.text('RRB MATH 2025-2026  |  WEAK-AREA RECOVERY PLAN', MARGIN_X, 10.5);
+    doc.text(
+      sanitize(`RRB ${subjMeta.name.toUpperCase()} 2025-2026  |  WEAK-AREA RECOVERY PLAN`),
+      MARGIN_X,
+      10.5
+    );
 
     doc.setFont('helvetica', 'normal');
     doc.text(pageHeaderContext.get(p) || '', PAGE_W - MARGIN_X, 10.5, { align: 'right' });
@@ -1458,17 +1585,14 @@ export async function generateWeakAreaRecoveryPdf(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...COLORS.muted);
-    doc.text(
-      sanitize(`Prepared for ${learnerName || 'RRB Aspirant'} | ${todayStr}`),
-      MARGIN_X,
-      PAGE_H - 8.5
-    );
+    doc.text(sanitize(`Generated on ${todayStr}  |  English Medium`), MARGIN_X, PAGE_H - 8.5);
     doc.setFont('courier', 'bold');
     doc.setTextColor(...COLORS.ink);
     doc.text(`Page ${p} of ${totalPages}`, PAGE_W - MARGIN_X, PAGE_H - 8.5, { align: 'right' });
   }
 
-  const filename = 'RRB_Math_2025_2026_Weak_Area_Recovery_7Day_Plan.pdf';
+  const slug = subj === 'math' ? 'Math' : subj === 'reasoning' ? 'Reasoning' : 'GS';
+  const filename = `RRB_${slug}_2025_2026_Weak_Area_Recovery_7Day_Plan.pdf`;
   report('Saving PDF File', 100, `Downloading ${filename} (${totalPages} pages)...`);
   await yieldTick();
   doc.save(filename);
