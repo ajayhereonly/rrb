@@ -1,0 +1,146 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringArray(arr, maxLen, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() <= 200
+        && isValidStringArray(data.bookmarkedIds, 250, 64)
+        && isValidStringArray(data.completedPlanTasks, 100, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResponseItem(item) {
+      return item is map
+        && item.keys().hasAll(['questionId', 'chapterId', 'subTopic', 'difficulty', 'selectedIndex', 'correctIndex', 'timeSpentSec'])
+        && item.keys().hasOnly(['questionId', 'chapterId', 'subTopic', 'difficulty', 'selectedIndex', 'correctIndex', 'timeSpentSec'])
+        && item.questionId is string && item.questionId.size() >= 1 && item.questionId.size() <= 64
+        && item.chapterId is string && item.chapterId.size() >= 1 && item.chapterId.size() <= 64
+        && item.subTopic is string && item.subTopic.size() >= 1 && item.subTopic.size() <= 100
+        && item.difficulty in ['Easy', 'Moderate', 'Challenging']
+        && item.selectedIndex is int && item.selectedIndex >= -1 && item.selectedIndex <= 3
+        && item.correctIndex is int && item.correctIndex >= 0 && item.correctIndex <= 3
+        && item.timeSpentSec is number && item.timeSpentSec >= 0 && item.timeSpentSec <= 3600;
+    }
+
+    function isValidTestAttempt(data, userId, attemptId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'title', 'difficultyTier', 'mode', 'chapterScope',
+          'durationSec', 'totalQuestions', 'attempted', 'correct', 'wrong',
+          'skipped', 'netScore', 'maxScore', 'accuracyPct', 'avgTimePerQSec',
+          'responses', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'title', 'difficultyTier', 'mode', 'chapterScope',
+          'durationSec', 'totalQuestions', 'attempted', 'correct', 'wrong',
+          'skipped', 'netScore', 'maxScore', 'accuracyPct', 'avgTimePerQSec',
+          'responses', 'createdAt'
+        ])
+        && data.id is string && data.id == attemptId && data.id.size() >= 1 && data.id.size() <= 128
+        && data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.difficultyTier in ['Easy', 'Medium', 'Hard', 'Mixed']
+        && data.mode in ['exam', 'practice']
+        && data.chapterScope is string && data.chapterScope.size() >= 1 && data.chapterScope.size() <= 120
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 14400
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 50
+        && data.attempted is int && data.attempted >= 0 && data.attempted <= 50
+        && data.correct is int && data.correct >= 0 && data.correct <= 50
+        && data.wrong is int && data.wrong >= 0 && data.wrong <= 50
+        && data.skipped is int && data.skipped >= 0 && data.skipped <= 50
+        && (data.correct + data.wrong == data.attempted)
+        && (data.attempted + data.skipped == data.totalQuestions)
+        && data.netScore is number && data.netScore >= -50 && data.netScore <= 50
+        && data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 50
+        && data.accuracyPct is number && data.accuracyPct >= 0 && data.accuracyPct <= 100
+        && data.avgTimePerQSec is number && data.avgTimePerQSec >= 0 && data.avgTimePerQSec <= 3600
+        && data.responses is list && data.responses.size() >= 1 && data.responses.size() <= 50
+        && isValidResponseItem(data.responses[0])
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && incoming().keys().hasAll(['uid', 'displayName', 'email', 'bookmarkedIds', 'completedPlanTasks', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'displayName', 'email', 'bookmarkedIds', 'completedPlanTasks', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'bookmarkedIds', 'completedPlanTasks', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidUserProfile(incoming(), userId);
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      match /testAttempts/{attemptId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(attemptId)
+          && existing().uid == request.auth.uid;
+        allow list: if isOwner(userId)
+          && resource.data.uid == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(attemptId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidTestAttempt(incoming(), userId, attemptId);
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(attemptId)
+          && existing().uid == request.auth.uid;
+      }
+    }
+  }
+}

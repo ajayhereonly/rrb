@@ -1,0 +1,8 @@
+{
+  "name": "RRB Math Archive 2025–2026",
+  "description": "English-only chapter-wise Railway Recruitment Board (RRB) Mathematics compendium for 2025–2026 CBT shifts across ALP, Technician, NTPC, JE, and Group D with weightage graphs, step-by-step solutions, shortcut tricks, and Master plus Chapter-wise PDF downloads.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
