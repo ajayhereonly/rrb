@@ -1,6 +1,6 @@
 import { ChapterMeta, ExamName, ExamScheduleEntry } from '../types/exam';
 
-export const ALL_EXAMS: ExamName[] = [
+export const RRB_EXAMS: ExamName[] = [
   'RRB NTPC',
   'RRB ALP',
   'RRB Technician',
@@ -8,9 +8,32 @@ export const ALL_EXAMS: ExamName[] = [
   'RRB Group D',
 ];
 
+export const RAJASTHAN_EXAMS: ExamName[] = [
+  'REET Level 2',
+  'RPSC 2nd Grade',
+  'RSMSSB CET Grad',
+];
+
+export const ALL_EXAMS: ExamName[] = [...RRB_EXAMS, ...RAJASTHAN_EXAMS];
+
 export const EXAM_SCHEDULES_2025_2026: ExamScheduleEntry[] = [
   {
+    id: 'rrb-2023-2024-archive',
+    examTrack: 'rrb',
+    exam: 'RRB ALP',
+    cycle: 'CEN 01/2024, 02/2024, 03/2024 & GDCE 2023',
+    stage: 'CBT-1',
+    dateRange: 'Aug 2023 – Dec 2024',
+    yearLabel: '2023–2024',
+    mathQuestionsPerPaper: 25,
+    reasoningQuestionsPerPaper: 25,
+    gsQuestionsPerPaper: 35,
+    shiftsConducted: 'Shifts 1, 2 & 3',
+    primaryFocus: '2023–2024 ALP, JE, Technician & GDCE verified PYQs across Math, Reasoning & GS',
+  },
+  {
     id: 'ntpc-2025-cbt1',
+    examTrack: 'rrb',
     exam: 'RRB NTPC',
     cycle: 'CEN 05/2024 & 06/2024',
     stage: 'CBT-1',
@@ -24,6 +47,7 @@ export const EXAM_SCHEDULES_2025_2026: ExamScheduleEntry[] = [
   },
   {
     id: 'ntpc-2025-ug-cbt2',
+    examTrack: 'rrb',
     exam: 'RRB NTPC',
     cycle: 'CEN 06/2024 (UG)',
     stage: 'CBT-2',
@@ -36,20 +60,8 @@ export const EXAM_SCHEDULES_2025_2026: ExamScheduleEntry[] = [
     primaryFocus: '35 Math + 35 Reasoning + 50 GA/GS (High-Order CBT-2)',
   },
   {
-    id: 'alp-2025-cbt2',
-    exam: 'RRB ALP',
-    cycle: 'CEN 01/2024',
-    stage: 'CBT-2',
-    dateRange: 'May 2025',
-    yearLabel: '2025',
-    mathQuestionsPerPaper: 25,
-    reasoningQuestionsPerPaper: 25,
-    gsQuestionsPerPaper: 40,
-    shiftsConducted: 'Shifts 1 & 2',
-    primaryFocus: '25 Math + 25 Reasoning + 40 Basic Science & Engg/GA',
-  },
-  {
     id: 'alp-2026-cbt1-2',
+    examTrack: 'rrb',
     exam: 'RRB ALP',
     cycle: 'CEN 01/2025',
     stage: 'CBT-1',
@@ -63,10 +75,11 @@ export const EXAM_SCHEDULES_2025_2026: ExamScheduleEntry[] = [
   },
   {
     id: 'je-2025-2026',
+    examTrack: 'rrb',
     exam: 'RRB JE',
     cycle: 'CEN 03/2024 & CEN 05/2025',
     stage: 'CBT-1',
-    dateRange: 'Jun 2025; Feb & Jul 2026',
+    dateRange: 'Dec 2024; Jun 2025; Feb & Jul 2026',
     yearLabel: '2025–2026',
     mathQuestionsPerPaper: 30,
     reasoningQuestionsPerPaper: 25,
@@ -76,6 +89,7 @@ export const EXAM_SCHEDULES_2025_2026: ExamScheduleEntry[] = [
   },
   {
     id: 'group-d-2025-2026',
+    examTrack: 'rrb',
     exam: 'RRB Group D',
     cycle: 'Level-1 Recruitment',
     stage: 'CBT',
@@ -89,6 +103,7 @@ export const EXAM_SCHEDULES_2025_2026: ExamScheduleEntry[] = [
   },
   {
     id: 'tech-2026-cbt',
+    examTrack: 'rrb',
     exam: 'RRB Technician',
     cycle: 'CEN 02/2026 (Gr. 1 & Gr. 3)',
     stage: 'CBT',
@@ -99,6 +114,48 @@ export const EXAM_SCHEDULES_2025_2026: ExamScheduleEntry[] = [
     gsQuestionsPerPaper: 50,
     shiftsConducted: 'Shifts 1, 2 & 3',
     primaryFocus: '25 Math + 25 Reasoning + 40 General Science & 10 GA',
+  },
+  {
+    id: 'reet-l2-2025-2026',
+    examTrack: 'rajasthan',
+    exam: 'REET Level 2',
+    cycle: 'RBSE REET & RSMSSB 3rd Grade Mains',
+    stage: 'Mains',
+    dateRange: 'Feb 2025 – 2026 Cycle',
+    yearLabel: '2025–2026',
+    mathQuestionsPerPaper: 30,
+    reasoningQuestionsPerPaper: 30,
+    gsQuestionsPerPaper: 90,
+    shiftsConducted: 'Common + Math/Science',
+    primaryFocus: '150 Qs (300 Marks): Rajasthan GK, RTE, CDP, Math & Science + Teaching Methods',
+  },
+  {
+    id: 'rpsc-2nd-grade-2024-2026',
+    examTrack: 'rajasthan',
+    exam: 'RPSC 2nd Grade',
+    cycle: 'RPSC Senior Teacher (Paper 1 & 2)',
+    stage: 'Paper-1',
+    dateRange: 'Dec 2024 – Feb 2025 & 2026',
+    yearLabel: '2025–2026',
+    mathQuestionsPerPaper: 75,
+    reasoningQuestionsPerPaper: 20,
+    gsQuestionsPerPaper: 80,
+    shiftsConducted: 'Paper 1 (GK/Psy) + Paper 2',
+    primaryFocus: 'Paper 1 (100 Qs GK + Ed. Psychology) + Paper 2 (150 Qs Math / Science)',
+  },
+  {
+    id: 'rsmssb-cet-grad-2024-2026',
+    examTrack: 'rajasthan',
+    exam: 'RSMSSB CET Grad',
+    cycle: 'CET Graduation Level',
+    stage: 'CBT',
+    dateRange: 'Sep 2024 & Jan 2026',
+    yearLabel: '2025–2026',
+    mathQuestionsPerPaper: 25,
+    reasoningQuestionsPerPaper: 25,
+    gsQuestionsPerPaper: 100,
+    shiftsConducted: 'Shifts 1 & 2',
+    primaryFocus: '150 Qs (300 Marks): Rajasthan GK, Polity, Science, ICT, Reasoning, Hindi & English',
   },
 ];
 

@@ -1,13 +1,17 @@
 import { jsPDF } from 'jspdf';
 import {
   ALL_CHAPTERS,
+  ALL_EXAMS,
   EXAM_SCHEDULES_2025_2026,
   getChaptersBySubject,
+  getChaptersByTrack,
+  getExamsByTrack,
   getSubjectLabel,
   SUBJECT_MAP,
 } from '../data';
 import {
   ChapterMeta,
+  ExamTrack,
   MathQuestion,
   PdfExportConfig,
   PdfProgressState,
@@ -55,7 +59,8 @@ function getScopePalette(scope: SubjectScope): {
   dark: [number, number, number];
 } {
   if (scope === 'reasoning') return { primary: COLORS.violet, dark: COLORS.violetDark };
-  if (scope === 'gs') return { primary: COLORS.teal, dark: COLORS.tealDark };
+  if (scope === 'gs' || scope === 'raj-cet-lang') return { primary: COLORS.teal, dark: COLORS.tealDark };
+  if (scope === 'raj-gk') return { primary: COLORS.amber, dark: [120, 53, 15] };
   return { primary: COLORS.cobalt, dark: COLORS.cobaltDark };
 }
 
@@ -129,7 +134,7 @@ export async function generateCompendiumPdf(
     onProgress?.({ active: true, stage, percent, detail });
   };
 
-  report('Preparing Dataset', 5, 'Filtering verified 2025-2026 RRB CBT shifts...');
+  report('Preparing Dataset', 5, 'Filtering verified 2023-2026 exam archive...');
   await yieldTick();
 
   const filteredQuestions = allQuestions.filter(
@@ -146,10 +151,11 @@ export async function generateCompendiumPdf(
   );
 
   const scope = inferScope(selectedChapters, config.subjectScope);
-  const scopeLabel = getSubjectLabel(scope);
-  const totalScopeChapters = getChaptersBySubject(scope).length;
+  const track = config.examTrack ?? selectedChapters[0]?.examTrack ?? 'rrb';
+  const scopeLabel = getSubjectLabel(scope, 'en', track);
+  const totalScopeChapters = getChaptersBySubject(scope, track).length;
   const palette = getScopePalette(scope);
-  const analytics = computeAnalytics(filteredQuestions, scope);
+  const analytics = computeAnalytics(filteredQuestions, scope, track);
   const isSingleChapter = selectedChapters.length === 1;
 
   const doc = new jsPDF({
@@ -1012,15 +1018,23 @@ export async function generateCompendiumPdf(
 
 export function buildSubjectMasterPdfConfig(subject: SubjectId): PdfExportConfig {
   const meta = SUBJECT_MAP[subject];
-  const chapters = getChaptersBySubject(subject);
-  const slug = subject === 'math' ? 'Mathematics' : subject === 'reasoning' ? 'Reasoning' : 'General_Studies';
+  const track: ExamTrack = meta.examTrack ?? 'rrb';
+  const chapters = getChaptersBySubject(subject, track);
+  const slug = meta.shortName.replace(/[^a-zA-Z0-9]+/g, '_');
+  const trackPrefix = track === 'rajasthan' ? 'Rajasthan' : 'RRB';
+  const yearLabel = track === 'rajasthan' ? 'PYQ Master' : '2023-2026';
   return {
-    title: `RRB ${meta.name} 2025-2026 Complete Chapter-Wise Compendium`,
-    subtitle: `All Major CBT Shifts (ALP, Technician, NTPC, JE & Group D) with Topic Weightage Graphs, Step-by-Step Explanations, ${meta.trickLabel}s & ${meta.formulaLabel} — English Edition`,
-    filename: `RRB_${slug}_2025_2026_Master_Compendium.pdf`,
+    title: `${trackPrefix} ${meta.name} ${yearLabel} Complete Chapter-Wise Compendium`,
+    subtitle: `${
+      track === 'rajasthan'
+        ? 'REET Level 2, RPSC 2nd Grade Teacher & RSMSSB CET Graduation Level'
+        : 'All Major CBT Shifts (NTPC, ALP, Technician, JE & Group D · 2023-2026)'
+    } with Topic Weightage Graphs, Step-by-Step Explanations, ${meta.trickLabel}s & ${meta.formulaLabel}`,
+    filename: `${trackPrefix}_${slug}_Master_Compendium.pdf`,
+    examTrack: track,
     subjectScope: subject,
-    selectedExams: ['RRB NTPC', 'RRB ALP', 'RRB Technician', 'RRB JE', 'RRB Group D'],
-    selectedYears: [2025, 2026],
+    selectedExams: getExamsByTrack(track),
+    selectedYears: [2023, 2024, 2025, 2026],
     selectedChapterIds: chapters.map((c) => c.id),
     includeCover: true,
     includeAnalyticsGraphs: true,
@@ -1029,16 +1043,37 @@ export function buildSubjectMasterPdfConfig(subject: SubjectId): PdfExportConfig
   };
 }
 
-export function buildAllInOneMasterPdfConfig(): PdfExportConfig {
+export function buildAllInOneMasterPdfConfig(examTrack: ExamTrack = 'rrb'): PdfExportConfig {
+  const chapters = getChaptersByTrack(examTrack);
+  const exams = getExamsByTrack(examTrack);
+  if (examTrack === 'rajasthan') {
+    return {
+      title: 'Rajasthan REET L2, 2nd Grade & CET All-in-One Master Compendium',
+      subtitle:
+        'Complete Rajasthan GK + CDP/RTE + Math & Science + CET Language & ICT Verified PYQs with Weightage Graphs, Step-by-Step Solutions & Revision Sheets',
+      filename: 'Rajasthan_REET_2ndGrade_CET_All_In_One_Master_Compendium.pdf',
+      examTrack: 'rajasthan',
+      subjectScope: 'all',
+      selectedExams: exams,
+      selectedYears: [2023, 2024, 2025, 2026],
+      selectedChapterIds: chapters.map((c) => c.id),
+      includeCover: true,
+      includeAnalyticsGraphs: true,
+      includeFormulaSheets: true,
+      outputMode: 'full-solved',
+    };
+  }
+
   return {
-    title: 'RRB 2025-2026 All-in-One 3-Subject Master Compendium',
+    title: 'RRB 2023-2026 All-in-One 3-Subject Master Compendium',
     subtitle:
-      'Complete Mathematics (16 Ch) + Reasoning (14 Ch) + General Studies (12 Ch) Across All 2025-2026 Shifts with Weightage Graphs, Step-by-Step Solutions & Revision Sheets — English Edition',
-    filename: 'RRB_2025_2026_All_3_Subjects_Master_Compendium.pdf',
+      'Complete Mathematics (16 Ch) + Reasoning (14 Ch) + General Studies (12 Ch) Across 2023-2026 Shifts with Weightage Graphs, Step-by-Step Solutions & Revision Sheets',
+    filename: 'RRB_2023_2026_All_3_Subjects_Master_Compendium.pdf',
+    examTrack: 'rrb',
     subjectScope: 'all',
-    selectedExams: ['RRB NTPC', 'RRB ALP', 'RRB Technician', 'RRB JE', 'RRB Group D'],
-    selectedYears: [2025, 2026],
-    selectedChapterIds: ALL_CHAPTERS.map((c) => c.id),
+    selectedExams: exams,
+    selectedYears: [2023, 2024, 2025, 2026],
+    selectedChapterIds: chapters.map((c) => c.id),
     includeCover: true,
     includeAnalyticsGraphs: true,
     includeFormulaSheets: true,
@@ -1046,22 +1081,25 @@ export function buildAllInOneMasterPdfConfig(): PdfExportConfig {
   };
 }
 
-export function buildMasterPdfConfig(): PdfExportConfig {
-  return buildAllInOneMasterPdfConfig();
+export function buildMasterPdfConfig(examTrack: ExamTrack = 'rrb'): PdfExportConfig {
+  return buildAllInOneMasterPdfConfig(examTrack);
 }
 
 export function buildSingleChapterPdfConfig(chapter: ChapterMeta): PdfExportConfig {
   const subj = chapter.subject ?? 'math';
   const meta = SUBJECT_MAP[subj];
+  const track: ExamTrack = chapter.examTrack ?? meta.examTrack ?? 'rrb';
   const safeSlug = chapter.shortName.replace(/[^a-zA-Z0-9]+/g, '_');
-  const subjSlug = subj === 'math' ? 'Math' : subj === 'reasoning' ? 'Reasoning' : 'GS';
+  const subjSlug = meta.shortName.replace(/[^a-zA-Z0-9]+/g, '_');
+  const prefix = track === 'rajasthan' ? 'Rajasthan' : 'RRB';
   return {
     title: `${meta.name} Ch ${String(chapter.order).padStart(2, '0')}: ${chapter.name}`,
-    subtitle: `RRB ${meta.name} 2025-2026 Shift-Wise Verified Questions with Sub-Topic Weightage Graph, Step-by-Step Explanations, ${meta.trickLabel}s & ${meta.formulaLabel} (English)`,
-    filename: `RRB_${subjSlug}_2025_2026_Ch${String(chapter.order).padStart(2, '0')}_${safeSlug}.pdf`,
+    subtitle: `${prefix} ${meta.name} Verified Shift-Wise Questions with Sub-Topic Weightage Graph, Step-by-Step Explanations, ${meta.trickLabel}s & ${meta.formulaLabel}`,
+    filename: `${prefix}_${subjSlug}_Ch${String(chapter.order).padStart(2, '0')}_${safeSlug}.pdf`,
+    examTrack: track,
     subjectScope: subj,
-    selectedExams: ['RRB NTPC', 'RRB ALP', 'RRB Technician', 'RRB JE', 'RRB Group D'],
-    selectedYears: [2025, 2026],
+    selectedExams: track === 'rajasthan' ? getExamsByTrack('rajasthan') : ALL_EXAMS,
+    selectedYears: [2023, 2024, 2025, 2026],
     selectedChapterIds: [chapter.id],
     includeCover: true,
     includeAnalyticsGraphs: true,
@@ -1591,8 +1629,9 @@ export async function generateWeakAreaRecoveryPdf(
     doc.text(`Page ${p} of ${totalPages}`, PAGE_W - MARGIN_X, PAGE_H - 8.5, { align: 'right' });
   }
 
-  const slug = subj === 'math' ? 'Math' : subj === 'reasoning' ? 'Reasoning' : 'GS';
-  const filename = `RRB_${slug}_2025_2026_Weak_Area_Recovery_7Day_Plan.pdf`;
+  const slug = subjMeta.shortName.replace(/[^a-zA-Z0-9]+/g, '_');
+  const prefix = subjMeta.examTrack === 'rajasthan' ? 'Rajasthan' : 'RRB';
+  const filename = `${prefix}_${slug}_Weak_Area_Recovery_7Day_Plan.pdf`;
   report('Saving PDF File', 100, `Downloading ${filename} (${totalPages} pages)...`);
   await yieldTick();
   doc.save(filename);

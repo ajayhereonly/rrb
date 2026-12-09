@@ -6,12 +6,20 @@ const SUBJECT_TAG: Record<SubjectId, string> = {
   math: 'MATH',
   reasoning: 'REAS',
   gs: 'GS',
+  'raj-gk': 'RAJ GK',
+  'raj-cdp': 'CDP',
+  'raj-math-sci': 'M&S',
+  'raj-cet-lang': 'CET',
 };
 
 const SUBJECT_COLOR: Record<SubjectId, string> = {
   math: '#1D4ED8',
   reasoning: '#7C3AED',
   gs: '#0F766E',
+  'raj-gk': '#D97706',
+  'raj-cdp': '#9333EA',
+  'raj-math-sci': '#059669',
+  'raj-cet-lang': '#0284C7',
 };
 
 function createHiDpiCanvas(width: number, height: number): {

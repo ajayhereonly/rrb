@@ -1,22 +1,22 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default deny catch-all
+
+    // Pillar 1 / Global Safety Net: Default Deny All
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Core helpers
+    // =========================================================================
+    // GLOBAL HARDENED PRIMITIVES
+    // =========================================================================
     function isSignedIn() {
       return request.auth != null;
     }
 
     function isVerified() {
       return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isVerifiedOwner(userId) {
@@ -27,6 +27,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidDateKey(key) {
+      return key is string && key.size() == 10 && key.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -35,111 +39,382 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isValidStringArray(arr, maxLen, maxItemLen) {
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
       return arr is list
         && arr.size() <= maxLen
-        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= maxItemLen));
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 200));
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATION BLUEPRINTS (Anti-Update-Gap)
+    // =========================================================================
+    function isValidPreferences(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll([
+          'themeId',
+          'customPrimary',
+          'customAccent',
+          'fontPairing',
+          'language',
+          'mobileMode',
+          'targetExamId',
+          'targetExamDate',
+          'dailyGoalMinutes',
+          'dailyGoalQuestions',
+          'gmailAutoPrompt'
+        ])
+        && prefs.keys().hasOnly([
+          'themeId',
+          'customPrimary',
+          'customAccent',
+          'fontPairing',
+          'language',
+          'mobileMode',
+          'targetExamId',
+          'targetExamDate',
+          'dailyGoalMinutes',
+          'dailyGoalQuestions',
+          'gmailAutoPrompt'
+        ])
+        && isBoundedString(prefs.themeId, 2, 40)
+        && isBoundedString(prefs.customPrimary, 4, 20)
+        && isBoundedString(prefs.customAccent, 4, 20)
+        && isBoundedString(prefs.fontPairing, 2, 40)
+        && (prefs.language == 'en' || prefs.language == 'hi')
+        && prefs.mobileMode is bool
+        && isBoundedString(prefs.targetExamId, 2, 60)
+        && isBoundedString(prefs.targetExamDate, 8, 20)
+        && prefs.dailyGoalMinutes is number && prefs.dailyGoalMinutes >= 15 && prefs.dailyGoalMinutes <= 720
+        && prefs.dailyGoalQuestions is number && prefs.dailyGoalQuestions >= 5 && prefs.dailyGoalQuestions <= 500
+        && prefs.gmailAutoPrompt is bool;
     }
 
     function isValidUserProfile(data, userId) {
-      return data.uid is string
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'preferences',
+          'bookmarkedIds',
+          'completedPlanTasks',
+          'lastEmailSentDate',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'preferences',
+          'bookmarkedIds',
+          'completedPlanTasks',
+          'lastEmailSentDate',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
         && data.uid == userId
-        && data.uid.size() >= 1 && data.uid.size() <= 128
-        && data.displayName is string
-        && data.displayName.size() <= 120
-        && data.email is string
-        && data.email.size() <= 200
-        && isValidStringArray(data.bookmarkedIds, 250, 64)
-        && isValidStringArray(data.completedPlanTasks, 100, 80)
+        && data.uid == request.auth.uid
+        && isBoundedString(data.displayName, 0, 120)
+        && isBoundedString(data.email, 0, 200)
+        && isBoundedString(data.photoURL, 0, 500)
+        && isValidPreferences(data.preferences)
+        && isBoundedStringList(data.bookmarkedIds, 400)
+        && isBoundedStringList(data.completedPlanTasks, 250)
+        && isBoundedString(data.lastEmailSentDate, 0, 20)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidResponseItem(item) {
-      return item is map
-        && item.keys().hasAll(['questionId', 'chapterId', 'subTopic', 'difficulty', 'selectedIndex', 'correctIndex', 'timeSpentSec'])
-        && item.keys().hasOnly(['questionId', 'chapterId', 'subTopic', 'difficulty', 'selectedIndex', 'correctIndex', 'timeSpentSec'])
-        && item.questionId is string && item.questionId.size() >= 1 && item.questionId.size() <= 64
-        && item.chapterId is string && item.chapterId.size() >= 1 && item.chapterId.size() <= 64
-        && item.subTopic is string && item.subTopic.size() >= 1 && item.subTopic.size() <= 100
-        && item.difficulty in ['Easy', 'Moderate', 'Challenging']
-        && item.selectedIndex is int && item.selectedIndex >= -1 && item.selectedIndex <= 3
-        && item.correctIndex is int && item.correctIndex >= 0 && item.correctIndex <= 3
-        && item.timeSpentSec is number && item.timeSpentSec >= 0 && item.timeSpentSec <= 3600;
-    }
-
     function isValidTestAttempt(data, userId, attemptId) {
       return data.keys().hasAll([
-          'id', 'uid', 'title', 'difficultyTier', 'mode', 'chapterScope',
-          'durationSec', 'totalQuestions', 'attempted', 'correct', 'wrong',
-          'skipped', 'netScore', 'maxScore', 'accuracyPct', 'avgTimePerQSec',
-          'responses', 'createdAt'
+          'id',
+          'uid',
+          'examTrack',
+          'subjectScope',
+          'title',
+          'difficultyTier',
+          'mode',
+          'chapterScope',
+          'durationSec',
+          'totalQuestions',
+          'attempted',
+          'correct',
+          'wrong',
+          'skipped',
+          'netScore',
+          'maxScore',
+          'accuracyPct',
+          'avgTimePerQSec',
+          'responses',
+          'createdAtMs',
+          'createdAt'
         ])
         && data.keys().hasOnly([
-          'id', 'uid', 'title', 'difficultyTier', 'mode', 'chapterScope',
-          'durationSec', 'totalQuestions', 'attempted', 'correct', 'wrong',
-          'skipped', 'netScore', 'maxScore', 'accuracyPct', 'avgTimePerQSec',
-          'responses', 'createdAt'
+          'id',
+          'uid',
+          'examTrack',
+          'subjectScope',
+          'title',
+          'difficultyTier',
+          'mode',
+          'chapterScope',
+          'durationSec',
+          'totalQuestions',
+          'attempted',
+          'correct',
+          'wrong',
+          'skipped',
+          'netScore',
+          'maxScore',
+          'accuracyPct',
+          'avgTimePerQSec',
+          'responses',
+          'createdAtMs',
+          'createdAt'
         ])
-        && data.id is string && data.id == attemptId && data.id.size() >= 1 && data.id.size() <= 128
-        && data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
-        && data.difficultyTier in ['Easy', 'Medium', 'Hard', 'Mixed']
-        && data.mode in ['exam', 'practice']
-        && data.chapterScope is string && data.chapterScope.size() >= 1 && data.chapterScope.size() <= 120
-        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 14400
-        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 50
-        && data.attempted is int && data.attempted >= 0 && data.attempted <= 50
-        && data.correct is int && data.correct >= 0 && data.correct <= 50
-        && data.wrong is int && data.wrong >= 0 && data.wrong <= 50
-        && data.skipped is int && data.skipped >= 0 && data.skipped <= 50
-        && (data.correct + data.wrong == data.attempted)
-        && (data.attempted + data.skipped == data.totalQuestions)
-        && data.netScore is number && data.netScore >= -50 && data.netScore <= 50
-        && data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 50
+        && isValidId(data.id)
+        && data.id == attemptId
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && (data.examTrack == 'rrb' || data.examTrack == 'rajasthan')
+        && isBoundedString(data.subjectScope, 1, 40)
+        && isBoundedString(data.title, 1, 200)
+        && (data.difficultyTier == 'Easy' || data.difficultyTier == 'Medium' || data.difficultyTier == 'Hard' || data.difficultyTier == 'Mixed')
+        && (data.mode == 'exam' || data.mode == 'practice')
+        && isBoundedString(data.chapterScope, 1, 200)
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 21600
+        && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 150
+        && data.attempted is number && data.attempted >= 0 && data.attempted <= 150
+        && data.correct is number && data.correct >= 0 && data.correct <= 150
+        && data.wrong is number && data.wrong >= 0 && data.wrong <= 150
+        && data.skipped is number && data.skipped >= 0 && data.skipped <= 150
+        && data.netScore is number && data.netScore >= -100 && data.netScore <= 300
+        && data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 300
         && data.accuracyPct is number && data.accuracyPct >= 0 && data.accuracyPct <= 100
         && data.avgTimePerQSec is number && data.avgTimePerQSec >= 0 && data.avgTimePerQSec <= 3600
-        && data.responses is list && data.responses.size() >= 1 && data.responses.size() <= 50
-        && isValidResponseItem(data.responses[0])
-        && data.createdAt is timestamp && data.createdAt == request.time;
+        && data.responses is list && data.responses.size() <= 150
+        && (data.responses.size() == 0 || data.responses[0] is map)
+        && data.createdAtMs is number && data.createdAtMs > 0
+        && data.createdAt is timestamp;
     }
 
+    function isValidDailyStudyLog(data, userId, dateKey) {
+      return data.keys().hasAll([
+          'dateKey',
+          'uid',
+          'completedRoutineIds',
+          'studyMinutes',
+          'questionsSolved',
+          'correctAnswers',
+          'chaptersStudied',
+          'conceptsMastered',
+          'emailSent',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dateKey',
+          'uid',
+          'completedRoutineIds',
+          'studyMinutes',
+          'questionsSolved',
+          'correctAnswers',
+          'chaptersStudied',
+          'conceptsMastered',
+          'emailSent',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidDateKey(data.dateKey)
+        && data.dateKey == dateKey
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isBoundedStringList(data.completedRoutineIds, 30)
+        && data.studyMinutes is number && data.studyMinutes >= 0 && data.studyMinutes <= 1440
+        && data.questionsSolved is number && data.questionsSolved >= 0 && data.questionsSolved <= 1000
+        && data.correctAnswers is number && data.correctAnswers >= 0 && data.correctAnswers <= 1000
+        && isBoundedStringList(data.chaptersStudied, 50)
+        && isBoundedStringList(data.conceptsMastered, 100)
+        && data.emailSent is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiQuestion(data, userId, questionId) {
+      return data.keys().hasAll([
+          'id',
+          'uid',
+          'examTrack',
+          'subject',
+          'chapterId',
+          'subTopic',
+          'exam',
+          'year',
+          'difficulty',
+          'questionText',
+          'options',
+          'correctIndex',
+          'stepByStep',
+          'shortcutTrick',
+          'formula',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'uid',
+          'examTrack',
+          'subject',
+          'chapterId',
+          'subTopic',
+          'exam',
+          'year',
+          'difficulty',
+          'questionText',
+          'options',
+          'correctIndex',
+          'stepByStep',
+          'shortcutTrick',
+          'formula',
+          'hiQuestionText',
+          'hiOptions',
+          'hiStepByStep',
+          'hiShortcutTrick',
+          'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == questionId
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && (data.examTrack == 'rrb' || data.examTrack == 'rajasthan')
+        && isBoundedString(data.subject, 1, 40)
+        && isBoundedString(data.chapterId, 1, 80)
+        && isBoundedString(data.subTopic, 1, 120)
+        && isBoundedString(data.exam, 1, 80)
+        && data.year is number && data.year >= 2023 && data.year <= 2027
+        && (data.difficulty == 'Easy' || data.difficulty == 'Moderate' || data.difficulty == 'Challenging')
+        && isBoundedString(data.questionText, 5, 1200)
+        && data.options is list && data.options.size() == 4
+        && (data.options[0] is string && data.options[0].size() <= 300)
+        && data.correctIndex is number && data.correctIndex >= 0 && data.correctIndex <= 3
+        && isBoundedStringList(data.stepByStep, 15)
+        && isBoundedString(data.shortcutTrick, 0, 600)
+        && isBoundedString(data.formula, 0, 400)
+        && (!('hiQuestionText' in data) || isBoundedString(data.hiQuestionText, 0, 1500))
+        && (!('hiOptions' in data) || isBoundedStringList(data.hiOptions, 4))
+        && (!('hiStepByStep' in data) || isBoundedStringList(data.hiStepByStep, 15))
+        && (!('hiShortcutTrick' in data) || isBoundedString(data.hiShortcutTrick, 0, 800))
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // /users/{userId} — Owner-Only Profile & Preferences (Strict PII Isolation)
+    // =========================================================================
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
       allow list: if false;
+
       allow create: if isVerifiedOwner(userId)
         && isValidId(userId)
-        && incoming().keys().hasAll(['uid', 'displayName', 'email', 'bookmarkedIds', 'completedPlanTasks', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['uid', 'displayName', 'email', 'bookmarkedIds', 'completedPlanTasks', 'createdAt', 'updatedAt'])
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
+
       allow update: if isVerifiedOwner(userId)
         && isValidId(userId)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'bookmarkedIds', 'completedPlanTasks', 'updatedAt'])
+        && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && isValidUserProfile(incoming(), userId);
+        && (
+          // Action 1: Update preferences / visual settings / language / mobile mode
+          incoming().diff(existing()).affectedKeys().hasOnly(['preferences', 'updatedAt'])
+          // Action 2: Update bookmarks or 7-day plan progress
+          || incoming().diff(existing()).affectedKeys().hasOnly(['bookmarkedIds', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['completedPlanTasks', 'updatedAt'])
+          // Action 3: Record daily Gmail target dispatch
+          || incoming().diff(existing()).affectedKeys().hasOnly(['lastEmailSentDate', 'updatedAt'])
+          // Action 4: Sync profile identity metadata on sign-in
+          || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt'])
+        );
+
       allow delete: if isVerifiedOwner(userId) && isValidId(userId);
 
-      match /testAttempts/{attemptId} {
-        allow get: if isOwner(userId)
-          && isValidId(userId)
-          && isValidId(attemptId)
-          && existing().uid == request.auth.uid;
-        allow list: if isOwner(userId)
-          && resource.data.uid == request.auth.uid;
+      // -----------------------------------------------------------------------
+      // /users/{userId}/attempts/{attemptId}
+      // -----------------------------------------------------------------------
+      match /attempts/{attemptId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(attemptId);
+        allow list: if isVerifiedOwner(userId) && resource.data.uid == request.auth.uid;
+
         allow create: if isVerifiedOwner(userId)
           && isValidId(userId)
           && isValidId(attemptId)
-          && exists(/databases/$(database)/documents/users/$(userId))
-          && isValidTestAttempt(incoming(), userId, attemptId);
+          && isValidTestAttempt(incoming(), userId, attemptId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
         allow update: if false;
-        allow delete: if isVerifiedOwner(userId)
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(attemptId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /users/{userId}/dailyLogs/{dateKey}
+      // -----------------------------------------------------------------------
+      match /dailyLogs/{dateKey} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidDateKey(dateKey);
+        allow list: if isVerifiedOwner(userId) && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
           && isValidId(userId)
-          && isValidId(attemptId)
-          && existing().uid == request.auth.uid;
+          && isValidDateKey(dateKey)
+          && isValidDailyStudyLog(incoming(), userId, dateKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidDailyStudyLog(incoming(), userId, dateKey)
+          && incoming().uid == existing().uid
+          && incoming().dateKey == existing().dateKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedRoutineIds', 'studyMinutes', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['questionsSolved', 'correctAnswers', 'chaptersStudied', 'conceptsMastered', 'studyMinutes', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['emailSent', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidDateKey(dateKey);
+      }
+
+      // -----------------------------------------------------------------------
+      // /users/{userId}/aiQuestions/{questionId}
+      // -----------------------------------------------------------------------
+      match /aiQuestions/{questionId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(questionId);
+        allow list: if isVerifiedOwner(userId) && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(questionId)
+          && isValidAiQuestion(incoming(), userId, questionId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(questionId);
       }
     }
   }

@@ -1,7 +1,13 @@
-import { ALL_CHAPTERS, ALL_EXAMS, getChaptersBySubject } from '../data';
+import {
+  ALL_CHAPTERS,
+  getChaptersBySubject,
+  getChaptersByTrack,
+  getExamsByTrack,
+} from '../data';
 import {
   ChapterMeta,
   ExamName,
+  ExamTrack,
   MathCategory,
   MathQuestion,
   PriorityTier,
@@ -20,6 +26,7 @@ export interface ChapterWeightageItem {
   avgPerShift: string;
   count: number;
   percentage: number;
+  count2023_2024: number;
   count2025: number;
   count2026: number;
 }
@@ -38,6 +45,7 @@ export interface ExamBreakdownItem {
   exam: ExamName;
   shortExam: string;
   total: number;
+  year2023_2024: number;
   year2025: number;
   year2026: number;
   mathCount: number;
@@ -60,6 +68,7 @@ export interface CategorySummaryItem {
 export interface AnalyticsBundle {
   subjectScope: SubjectScope;
   totalQuestions: number;
+  total2023_2024: number;
   total2025: number;
   total2026: number;
   uniqueShiftCount: number;
@@ -84,6 +93,12 @@ const CATEGORY_SHORT_LABELS: Record<MathCategory, string> = {
   'Indian Polity, History & Geography': 'Polity, History & Geo',
   'Economy, Static & Railway GK': 'Economy, Static & Rail GK',
   'Current Affairs & Tech (2025–2026)': 'Current Affairs & Tech',
+  'Rajasthan History, Culture & Geography': 'Raj. History, Culture & Geo',
+  'Rajasthan Polity, Schemes & Economy': 'Raj. Polity & Schemes',
+  'Child Development, Psychology & RTE': 'CDP, Psychology & RTE',
+  'REET & 2nd Grade Mathematics': 'REET / 2nd Gr. Math',
+  'REET & 2nd Grade Science': 'REET / 2nd Gr. Science',
+  'CET Reasoning, ICT & Bilingual Skills': 'CET Reasoning, ICT & Lang',
 };
 
 const EXAM_SHORT_LABELS: Record<ExamName, string> = {
@@ -92,29 +107,51 @@ const EXAM_SHORT_LABELS: Record<ExamName, string> = {
   'RRB Technician': 'Technician',
   'RRB JE': 'JE',
   'RRB Group D': 'Group D',
+  'REET Level 2': 'REET L2',
+  'RPSC 2nd Grade': '2nd Grade',
+  'RSMSSB CET Grad': 'CET Grad',
 };
 
 export function computeAnalytics(
   questions: MathQuestion[],
-  scope: SubjectScope = 'all'
+  scope: SubjectScope = 'all',
+  track?: ExamTrack
 ): AnalyticsBundle {
+  const inferredTrack: ExamTrack =
+    track ??
+    (scope === 'raj-gk' || scope === 'raj-cdp' || scope === 'raj-math-sci' || scope === 'raj-cet-lang'
+      ? 'rajasthan'
+      : 'rrb');
+
   const scopedChapters: ChapterMeta[] =
-    scope === 'all' ? ALL_CHAPTERS : getChaptersBySubject(scope);
+    scope === 'all'
+      ? track
+        ? getChaptersByTrack(track)
+        : ALL_CHAPTERS
+      : getChaptersBySubject(scope, inferredTrack);
 
   const chapterMetaById = new Map<string, ChapterMeta>();
-  const chapterMap = new Map<string, { total: number; y2025: number; y2026: number }>();
+  const chapterMap = new Map<
+    string,
+    { total: number; y2324: number; y2025: number; y2026: number }
+  >();
 
   scopedChapters.forEach((ch) => {
     chapterMetaById.set(ch.id, ch);
-    chapterMap.set(ch.id, { total: 0, y2025: 0, y2026: 0 });
+    chapterMap.set(ch.id, { total: 0, y2324: 0, y2025: 0, y2026: 0 });
   });
 
   const scopedQuestions =
     scope === 'all'
-      ? questions
-      : questions.filter((q) => (q.subject ?? 'math') === scope || chapterMetaById.has(q.chapterId));
+      ? track
+        ? questions.filter((q) => (q.examTrack ?? 'rrb') === track)
+        : questions
+      : questions.filter(
+          (q) => (q.subject ?? 'math') === scope || chapterMetaById.has(q.chapterId)
+        );
 
   const totalQuestions = scopedQuestions.length;
+  const total2023_2024 = scopedQuestions.filter((q) => q.year === 2023 || q.year === 2024).length;
   const total2025 = scopedQuestions.filter((q) => q.year === 2025).length;
   const total2026 = scopedQuestions.filter((q) => q.year === 2026).length;
 
@@ -130,6 +167,7 @@ export function computeAnalytics(
     const chStat = chapterMap.get(q.chapterId);
     if (chStat) {
       chStat.total += 1;
+      if (q.year === 2023 || q.year === 2024) chStat.y2324 += 1;
       if (q.year === 2025) chStat.y2025 += 1;
       if (q.year === 2026) chStat.y2026 += 1;
     }
@@ -151,7 +189,7 @@ export function computeAnalytics(
   }
 
   const chaptersByOrder: ChapterWeightageItem[] = scopedChapters.map((ch) => {
-    const stat = chapterMap.get(ch.id) || { total: 0, y2025: 0, y2026: 0 };
+    const stat = chapterMap.get(ch.id) || { total: 0, y2324: 0, y2025: 0, y2026: 0 };
     return {
       chapterId: ch.id,
       subject: ch.subject ?? 'math',
@@ -163,6 +201,7 @@ export function computeAnalytics(
       avgPerShift: ch.avgPerShift,
       count: stat.total,
       percentage: totalQuestions > 0 ? Number(((stat.total / totalQuestions) * 100).toFixed(1)) : 0,
+      count2023_2024: stat.y2324,
       count2025: stat.y2025,
       count2026: stat.y2026,
     };
@@ -191,7 +230,9 @@ export function computeAnalytics(
       return a.subTopic.localeCompare(b.subTopic);
     });
 
-  const examBreakdown: ExamBreakdownItem[] = ALL_EXAMS.map((exam) => {
+  const examsForBreakdown = getExamsByTrack(inferredTrack);
+
+  const examBreakdown: ExamBreakdownItem[] = examsForBreakdown.map((exam) => {
     const examQs = scopedQuestions.filter((q) => q.exam === exam);
     let mathCount = 0;
     let reasoningCount = 0;
@@ -204,9 +245,9 @@ export function computeAnalytics(
 
     for (const q of examQs) {
       const subj = q.subject ?? 'math';
-      if (subj === 'math') mathCount++;
-      else if (subj === 'reasoning') reasoningCount++;
-      else if (subj === 'gs') gsCount++;
+      if (subj === 'math' || subj === 'raj-math-sci') mathCount++;
+      else if (subj === 'reasoning' || subj === 'raj-cdp') reasoningCount++;
+      else gsCount++;
 
       const ch = chapterMetaById.get(q.chapterId);
       if (!ch) continue;
@@ -219,8 +260,9 @@ export function computeAnalytics(
 
     return {
       exam,
-      shortExam: EXAM_SHORT_LABELS[exam],
+      shortExam: EXAM_SHORT_LABELS[exam] || exam,
       total: examQs.length,
+      year2023_2024: examQs.filter((q) => q.year === 2023 || q.year === 2024).length,
       year2025: examQs.filter((q) => q.year === 2025).length,
       year2026: examQs.filter((q) => q.year === 2026).length,
       mathCount,
@@ -234,7 +276,6 @@ export function computeAnalytics(
     };
   });
 
-  // Collect distinct categories in the active scope
   const distinctCategories: MathCategory[] = [];
   for (const ch of scopedChapters) {
     if (!distinctCategories.includes(ch.category)) {
@@ -259,6 +300,7 @@ export function computeAnalytics(
   return {
     subjectScope: scope,
     totalQuestions,
+    total2023_2024,
     total2025,
     total2026,
     uniqueShiftCount: shiftSet.size,

@@ -1,6 +1,7 @@
 import { ALL_CHAPTERS, getChaptersBySubject } from '../data';
 import {
   DifficultyLevel,
+  ExamTrack,
   MathQuestion,
   SubjectId,
   TestDifficultyTier,
@@ -11,6 +12,7 @@ import {
 
 export interface CuratedTestTemplate {
   id: string;
+  examTrack?: ExamTrack;
   subjectScope: TestSubjectScope;
   tier: 'Easy' | 'Medium' | 'Hard';
   title: string;
@@ -21,7 +23,7 @@ export interface CuratedTestTemplate {
   questionCount: number;
   examTimeSec: number;
   offsetSeed: number;
-  sectionCounts?: { math: number; reasoning: number; gs: number };
+  sectionCounts?: Partial<Record<SubjectId, number>>;
 }
 
 export function tierToSourceDifficulty(tier: 'Easy' | 'Medium' | 'Hard'): DifficultyLevel {
@@ -554,6 +556,181 @@ export const CURATED_TESTS: CuratedTestTemplate[] = [
     offsetSeed: 0,
     sectionCounts: { math: 15, reasoning: 15, gs: 15 },
   },
+
+  // =========================================================================
+  // RAJASTHAN EXAMS CURATED MOCKS (REET L2 + RPSC 2nd Grade + CET Graduation)
+  // =========================================================================
+  {
+    id: 'raj-gk-easy-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-gk',
+    tier: 'Easy',
+    title: 'Rajasthan GK Foundation Mock — History, Rivers & Forts',
+    subtitle: 'High-repeat Rajasthan History, Integration, Rivers, Panchayati Raj & UNESCO Forts PYQs.',
+    badgeTag: '12 Qs · 10 Min',
+    chapterScope: 'All 4 Rajasthan GK Chapters',
+    chapterIds: [],
+    questionCount: 12,
+    examTimeSec: 10 * 60,
+    offsetSeed: 0,
+  },
+  {
+    id: 'raj-gk-med-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-gk',
+    tier: 'Medium',
+    title: 'Rajasthan GK Paper-1 Standard — RPSC 2nd Grade & REET',
+    subtitle: 'Koppen Climate, Bijolia Movement, RPSC Constitutional Articles, Bani Thani & Flagship Schemes.',
+    badgeTag: '16 Qs · 14 Min',
+    chapterScope: 'All 4 Rajasthan GK Chapters',
+    chapterIds: [],
+    questionCount: 16,
+    examTimeSec: 14 * 60,
+    offsetSeed: 1,
+  },
+  {
+    id: 'raj-gk-hard-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-gk',
+    tier: 'Hard',
+    title: 'Rajasthan GK Rank-Decider — 1857 Revolt, Polity & Culture Traps',
+    subtitle: 'Challenging statement-based & chronology questions from RPSC 2nd Grade & CET Graduation papers.',
+    badgeTag: '14 Qs · 14 Min',
+    chapterScope: 'All 4 Rajasthan GK Chapters',
+    chapterIds: [],
+    questionCount: 14,
+    examTimeSec: 14 * 60,
+    offsetSeed: 2,
+  },
+  {
+    id: 'raj-cdp-easy-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-cdp',
+    tier: 'Easy',
+    title: 'REET Level 2 CDP & RTE 2009 Essentials Mock',
+    subtitle: 'Piaget, Vygotsky ZPD, IQ Formula, RTE 2009 Working Hours & NEP 2020 core pedagogy questions.',
+    badgeTag: '8 Qs · 8 Min',
+    chapterScope: 'CDP, Psychology & RTE 2009',
+    chapterIds: [],
+    questionCount: 8,
+    examTimeSec: 8 * 60,
+    offsetSeed: 0,
+  },
+  {
+    id: 'raj-cdp-med-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-cdp',
+    tier: 'Medium',
+    title: 'RPSC 2nd Grade Educational Psychology & Pedagogy Drill',
+    subtitle: 'Thorndike Laws, RTE Sections 12/17/21/28, and Inductive-Deductive Math/Science teaching methods.',
+    badgeTag: '8 Qs · 9 Min',
+    chapterScope: 'CDP, Psychology & Pedagogy',
+    chapterIds: [],
+    questionCount: 8,
+    examTimeSec: 9 * 60,
+    offsetSeed: 1,
+  },
+  {
+    id: 'raj-ms-easy-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-math-sci',
+    tier: 'Easy',
+    title: 'REET L2 Math & Science Foundation Sprint',
+    subtitle: 'Indices, Lens Power, Plaster of Paris, Mitochondria, Insulin & Probability scoring questions.',
+    badgeTag: '12 Qs · 12 Min',
+    chapterScope: 'All 4 Math & Science Chapters',
+    chapterIds: [],
+    questionCount: 12,
+    examTimeSec: 12 * 60,
+    offsetSeed: 0,
+  },
+  {
+    id: 'raj-ms-med-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-math-sci',
+    tier: 'Medium',
+    title: 'REET L2 & 2nd Grade Math-Science Paper-2 Standard',
+    subtitle: 'Recurring decimals, Factor Theorem, Circle Tangents, Parallel Resistors & 10% Energy Law.',
+    badgeTag: '16 Qs · 18 Min',
+    chapterScope: 'All 4 Math & Science Chapters',
+    chapterIds: [],
+    questionCount: 16,
+    examTimeSec: 18 * 60,
+    offsetSeed: 1,
+  },
+  {
+    id: 'raj-ms-hard-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-math-sci',
+    tier: 'Hard',
+    title: 'RPSC 2nd Grade Math & Science Merit Challenge',
+    subtitle: 'Sphere-to-Cone melting, Equal SP Profit-Loss, Optics, Electricity & Ecological numericals.',
+    badgeTag: '14 Qs · 18 Min',
+    chapterScope: 'All 4 Math & Science Chapters',
+    chapterIds: [],
+    questionCount: 14,
+    examTimeSec: 18 * 60,
+    offsetSeed: 2,
+  },
+  {
+    id: 'raj-cet-med-1',
+    examTrack: 'rajasthan',
+    subjectScope: 'raj-cet-lang',
+    tier: 'Medium',
+    title: 'RSMSSB CET Graduation — ICT, Reasoning, Hindi & English Mock',
+    subtitle: 'MS Word shortcuts, Memory Hierarchy, Jan Aadhaar, Sandhi, Admin Glossary, Voice & Narration.',
+    badgeTag: '8 Qs · 9 Min',
+    chapterScope: 'CET ICT, Hindi & English',
+    chapterIds: [],
+    questionCount: 8,
+    examTimeSec: 9 * 60,
+    offsetSeed: 0,
+  },
+  {
+    id: 'raj-combined-reet-l2',
+    examTrack: 'rajasthan',
+    subjectScope: 'combined',
+    tier: 'Medium',
+    title: 'REET Level 2 (Common + Math & Science) Full Combined Mock',
+    subtitle: 'Complete REET L2 simulation: Rajasthan GK + CDP/RTE + Mathematics & NCERT Science (-1/3 marking).',
+    badgeTag: '32 Qs · 32 Min',
+    chapterScope: '10 Raj GK + 8 CDP/RTE + 14 Math & Science',
+    chapterIds: [],
+    questionCount: 32,
+    examTimeSec: 32 * 60,
+    offsetSeed: 0,
+    sectionCounts: { 'raj-gk': 10, 'raj-cdp': 8, 'raj-math-sci': 14 },
+  },
+  {
+    id: 'raj-combined-2nd-grade',
+    examTrack: 'rajasthan',
+    subjectScope: 'combined',
+    tier: 'Hard',
+    title: 'RPSC 2nd Grade Senior Teacher (Paper 1 + Math/Sci) Combined Mock',
+    subtitle: 'Paper 1 Rajasthan GK & Educational Psychology combined with Paper 2 Math & Science.',
+    badgeTag: '32 Qs · 35 Min',
+    chapterScope: '12 Raj GK + 6 Psychology + 14 Math & Sci',
+    chapterIds: [],
+    questionCount: 32,
+    examTimeSec: 35 * 60,
+    offsetSeed: 1,
+    sectionCounts: { 'raj-gk': 12, 'raj-cdp': 6, 'raj-math-sci': 14 },
+  },
+  {
+    id: 'raj-combined-cet-grad',
+    examTrack: 'rajasthan',
+    subjectScope: 'combined',
+    tier: 'Medium',
+    title: 'RSMSSB CET (Graduation Level) Grand Combined Mock',
+    subtitle: 'Full CET Graduation mix: Rajasthan GK, General Science/Math, Computer ICT, Hindi & English.',
+    badgeTag: '32 Qs · 32 Min',
+    chapterScope: '12 Raj GK + 12 Math/Sci + 8 ICT/Hindi/Eng',
+    chapterIds: [],
+    questionCount: 32,
+    examTimeSec: 32 * 60,
+    offsetSeed: 2,
+    sectionCounts: { 'raj-gk': 12, 'raj-math-sci': 12, 'raj-cet-lang': 8 },
+  },
 ];
 
 function pickSubjectBucketQuestions(
@@ -623,6 +800,11 @@ export function selectQuestionsForTest(
   config: TestLaunchConfig,
   offsetSeed = 0
 ): MathQuestion[] {
+  // Explicit custom questions (e.g. AI generated batch or Monthly Current Affairs Mini-Mock)
+  if (config.customQuestions && config.customQuestions.length > 0) {
+    return config.customQuestions.slice(0, config.questionCount);
+  }
+
   const byId = new Map(allQuestions.map((q) => [q.id, q]));
 
   // Explicit question list (e.g., Missed-Questions Recovery Drill)
@@ -645,44 +827,46 @@ export function selectQuestionsForTest(
     return [...explicit, ...extras].slice(0, config.questionCount);
   }
 
-  // Combined 3-Subject CBT Mock
+  // Combined Multi-Subject CBT Mock (supports both RRB and Rajasthan tracks)
   if (config.subjectScope === 'combined') {
-    const counts = config.sectionCounts ?? {
-      math: Math.ceil(config.questionCount / 3),
-      reasoning: Math.floor(config.questionCount / 3),
-      gs: config.questionCount - Math.ceil(config.questionCount / 3) - Math.floor(config.questionCount / 3),
-    };
+    const isRajasthan = config.examTrack === 'rajasthan';
+    const defaultCounts: Partial<Record<SubjectId, number>> = isRajasthan
+      ? {
+          'raj-gk': Math.ceil(config.questionCount * 0.35),
+          'raj-cdp': Math.floor(config.questionCount * 0.2),
+          'raj-math-sci': Math.floor(config.questionCount * 0.3),
+          'raj-cet-lang': Math.max(4, Math.floor(config.questionCount * 0.15)),
+        }
+      : {
+          math: Math.ceil(config.questionCount / 3),
+          reasoning: Math.floor(config.questionCount / 3),
+          gs:
+            config.questionCount -
+            Math.ceil(config.questionCount / 3) -
+            Math.floor(config.questionCount / 3),
+        };
 
-    const mathPool = allQuestions.filter((q) => (q.subject ?? 'math') === 'math');
-    const reasPool = allQuestions.filter((q) => q.subject === 'reasoning');
-    const gsPool = allQuestions.filter((q) => q.subject === 'gs');
+    const counts = config.sectionCounts ?? defaultCounts;
+    const combinedList: MathQuestion[] = [];
 
-    const mathQs = pickSubjectBucketQuestions(
-      mathPool,
-      'math',
-      config.chapterIds.filter((id) => ALL_CHAPTERS.find((c) => c.id === id)?.subject === 'math'),
-      config.difficultyTier,
-      counts.math,
-      offsetSeed
-    );
-    const reasQs = pickSubjectBucketQuestions(
-      reasPool,
-      'reasoning',
-      config.chapterIds.filter((id) => ALL_CHAPTERS.find((c) => c.id === id)?.subject === 'reasoning'),
-      config.difficultyTier,
-      counts.reasoning,
-      offsetSeed
-    );
-    const gsQs = pickSubjectBucketQuestions(
-      gsPool,
-      'gs',
-      config.chapterIds.filter((id) => ALL_CHAPTERS.find((c) => c.id === id)?.subject === 'gs'),
-      config.difficultyTier,
-      counts.gs,
-      offsetSeed
-    );
+    for (const [subjKey, targetCount] of Object.entries(counts) as [SubjectId, number | undefined][]) {
+      if (!targetCount || targetCount <= 0) continue;
+      const pool = allQuestions.filter((q) => (q.subject ?? 'math') === subjKey);
+      const subjChIds = config.chapterIds.filter(
+        (id) => ALL_CHAPTERS.find((c) => c.id === id)?.subject === subjKey
+      );
+      const picked = pickSubjectBucketQuestions(
+        pool,
+        subjKey,
+        subjChIds,
+        config.difficultyTier,
+        targetCount,
+        offsetSeed
+      );
+      combinedList.push(...picked);
+    }
 
-    return [...mathQs, ...reasQs, ...gsQs];
+    return combinedList;
   }
 
   // Single-subject mock
@@ -704,6 +888,7 @@ export function buildLaunchConfigFromTemplate(
 ): TestLaunchConfig {
   return {
     id: `${template.id}-${mode}`,
+    examTrack: template.examTrack ?? 'rrb',
     subjectScope: template.subjectScope,
     title: template.title,
     subtitle: template.subtitle,
@@ -714,6 +899,7 @@ export function buildLaunchConfigFromTemplate(
     questionCount: template.questionCount,
     timeLimitSec: template.examTimeSec,
     sectionCounts: template.sectionCounts,
+    adaptiveMasteryLoop: mode === 'practice',
   };
 }
 
@@ -722,11 +908,11 @@ export function estimateExamTimeSec(
   tier: TestDifficultyTier,
   subjectScope: TestSubjectScope = 'math'
 ): number {
-  if (subjectScope === 'gs') {
-    const secPerQ = tier === 'Easy' ? 36 : tier === 'Medium' ? 42 : tier === 'Hard' ? 48 : 42;
+  if (subjectScope === 'gs' || subjectScope === 'raj-gk' || subjectScope === 'raj-cdp') {
+    const secPerQ = tier === 'Easy' ? 38 : tier === 'Medium' ? 45 : tier === 'Hard' ? 50 : 45;
     return questionCount * secPerQ;
   }
-  if (subjectScope === 'reasoning') {
+  if (subjectScope === 'reasoning' || subjectScope === 'raj-cet-lang') {
     const secPerQ = tier === 'Easy' ? 45 : tier === 'Medium' ? 54 : tier === 'Hard' ? 66 : 54;
     return questionCount * secPerQ;
   }

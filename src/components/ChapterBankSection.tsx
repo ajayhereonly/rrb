@@ -1,31 +1,38 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ALL_EXAMS,
   SUBJECT_MAP,
   getChaptersBySubject,
+  getExamsByTrack,
   getQuestionsBySubject,
 } from '../data';
 import {
   ChapterMeta,
   DifficultyLevel,
   ExamName,
+  ExamTrack,
   ExamYear,
   SubjectId,
 } from '../types/exam';
+import { useStudyStore } from '../context/StudyStoreContext';
+import { getLocalizedQuestionText } from '../utils/i18n';
 import { SubjectSwitcher } from './SubjectSwitcher';
 import {
-  Search,
-  FileDown,
+  BookOpen,
   Bookmark,
   CheckCircle2,
-  XCircle,
   ChevronDown,
   ChevronUp,
+  FileDown,
+  Globe,
   Lightbulb,
-  BookOpen,
+  Loader2,
+  Search,
+  Sparkles,
+  XCircle,
 } from 'lucide-react';
 
 interface ChapterBankSectionProps {
+  examTrack: ExamTrack;
   activeSubject: SubjectId;
   onChangeSubject: (subject: SubjectId) => void;
   selectedChapterId: string;
@@ -35,12 +42,14 @@ interface ChapterBankSectionProps {
   selectedAnswers: Record<string, number>;
   onSelectAnswer: (questionId: string, optionIdx: number) => void;
   onDownloadChapterPdf: (chapter: ChapterMeta) => void;
+  onOpenAiGenerator: () => void;
   isGeneratingPdf: boolean;
 }
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D'] as const;
 
 export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
+  examTrack,
   activeSubject,
   onChangeSubject,
   selectedChapterId,
@@ -50,22 +59,49 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
   selectedAnswers,
   onSelectAnswer,
   onDownloadChapterPdf,
+  onOpenAiGenerator,
   isGeneratingPdf,
 }) => {
+  const { preferences, hindiCache, translateQuestionsToHindi, aiQuestions } = useStudyStore();
+  const lang = preferences.language;
+  const mobileMode = preferences.mobileMode;
+
   const [searchQuery, setSearchQuery] = useState('');
   const [examFilter, setExamFilter] = useState<'all' | ExamName>('all');
   const [yearFilter, setYearFilter] = useState<'all' | ExamYear>('all');
   const [diffFilter, setDiffFilter] = useState<'all' | DifficultyLevel>('all');
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [expandedSolutions, setExpandedSolutions] = useState<Record<string, boolean>>({});
-  const [showFormulas, setShowFormulas] = useState(true);
+  const [showFormulas, setShowFormulas] = useState(!mobileMode);
+  const [translating, setTranslating] = useState(false);
 
+  const trackExams = useMemo(() => getExamsByTrack(examTrack), [examTrack]);
   const subjectMeta = SUBJECT_MAP[activeSubject];
-  const subjectChapters = useMemo(() => getChaptersBySubject(activeSubject), [activeSubject]);
-  const subjectQuestions = useMemo(() => getQuestionsBySubject(activeSubject), [activeSubject]);
+  const subjectChapters = useMemo(
+    () => getChaptersBySubject(activeSubject, examTrack),
+    [activeSubject, examTrack]
+  );
+
+  // Merge bank questions with user's cloud-saved AI questions for this subject
+  const subjectQuestions = useMemo(() => {
+    const base = getQuestionsBySubject(activeSubject, examTrack);
+    const seen = new Set(base.map((q) => q.id));
+    const extras = aiQuestions.filter(
+      (q) =>
+        (q.examTrack ?? 'rrb') === examTrack &&
+        (q.subject ?? 'math') === activeSubject &&
+        !seen.has(q.id)
+    );
+    return [...base, ...extras];
+  }, [activeSubject, examTrack, aiQuestions]);
+
   const bookmarkSet = useMemo(() => new Set(bookmarkedIds), [bookmarkedIds]);
 
-  // Ensure selectedChapterId always belongs to activeSubject
+  useEffect(() => {
+    setExamFilter('all');
+    setYearFilter('all');
+  }, [examTrack]);
+
   useEffect(() => {
     if (
       subjectChapters.length > 0 &&
@@ -99,6 +135,7 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
       if (qLower) {
         const match =
           q.questionText.toLowerCase().includes(qLower) ||
+          (q.hiQuestionText && q.hiQuestionText.toLowerCase().includes(qLower)) ||
           q.subTopic.toLowerCase().includes(qLower) ||
           q.shortcutTrick.toLowerCase().includes(qLower) ||
           q.formula.toLowerCase().includes(qLower);
@@ -116,6 +153,25 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
     bookmarkSet,
     searchQuery,
   ]);
+
+  // Identify visible questions that don't yet have native or cached Hindi text
+  const untranslatedVisible = useMemo(() => {
+    if (lang !== 'hi') return [];
+    return filteredQuestions.filter((q) => !q.hiQuestionText && !hindiCache[q.id]);
+  }, [filteredQuestions, lang, hindiCache]);
+
+  const handleTranslateVisible = async () => {
+    if (translating || untranslatedVisible.length === 0) return;
+    setTranslating(true);
+    try {
+      const batch = untranslatedVisible.slice(0, 10);
+      await translateQuestionsToHindi(batch);
+    } catch (err) {
+      console.error('Hindi translation error:', err);
+    } finally {
+      setTranslating(false);
+    }
+  };
 
   const toggleSolution = (id: string) => {
     setExpandedSolutions((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -136,30 +192,35 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
       {/* Subject Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <SubjectSwitcher
+          examTrack={examTrack}
           variant="three"
           value={activeSubject}
           onChange={(nextSubj) => {
             onChangeSubject(nextSubj);
-            const firstCh = getChaptersBySubject(nextSubj)[0];
+            const firstCh = getChaptersBySubject(nextSubj, examTrack)[0];
             if (firstCh) onSelectChapterId(firstCh.id);
           }}
         />
-        <div className="text-xs text-[#64748B] font-mono tabular-nums">
-          {subjectChapters.length} chapters · {subjectQuestions.length} verified 2025–2026 English Qs
+        <div className="text-xs text-muted font-mono tabular-nums">
+          {subjectChapters.length} {lang === 'hi' ? 'अध्याय' : 'chapters'} ·{' '}
+          {subjectQuestions.length} {lang === 'hi' ? 'सत्यापित PYQ (2023–26)' : 'verified Qs (2023–26)'}
         </div>
       </div>
 
-      {/* Main Layout: Chapter Sidebar + Question Stream */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Main Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Sidebar: Chapter Directory */}
-        <aside className="lg:col-span-4 xl:col-span-3 bg-white border border-[#E2E8F0] rounded-xl overflow-hidden lg:sticky lg:top-20">
-          <div className="px-4 py-3.5 border-b border-[#E2E8F0] bg-[#F8FAFC]">
-            <h2 className="font-display text-sm font-bold text-[#0F172A]">
-              {subjectMeta.name} Chapters ({subjectChapters.length})
+        <aside className="lg:col-span-4 xl:col-span-3 bg-surface border border-hairline rounded-2xl overflow-hidden lg:sticky lg:top-20">
+          <div className="px-4 py-3.5 border-b border-hairline bg-surface-muted/60">
+            <h2 className="font-display text-sm font-bold text-ink">
+              {lang === 'hi' && subjectMeta.hiName ? subjectMeta.hiName : subjectMeta.name} (
+              {subjectChapters.length})
             </h2>
-            <p className="text-[11px] text-[#64748B]">Select a chapter to study or export PDF</p>
+            <p className="text-[11px] text-muted">
+              {lang === 'hi' ? 'अध्ययन या PDF के लिए अध्याय चुनें' : 'Select a chapter to study or export PDF'}
+            </p>
           </div>
-          <div className="divide-y divide-[#F1F5F9] max-h-[65vh] overflow-y-auto">
+          <div className="divide-y divide-hairline max-h-[60vh] overflow-y-auto">
             {subjectChapters.map((ch) => {
               const isSelected = ch.id === activeChapter?.id;
               const qCount = chapterQuestionCounts.get(ch.id) || 0;
@@ -168,10 +229,10 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
                   key={ch.id}
                   type="button"
                   onClick={() => onSelectChapterId(ch.id)}
-                  className={`w-full text-left px-4 py-3 transition-colors flex items-center justify-between gap-2 ${
+                  className={`w-full text-left px-4 py-3 transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                     isSelected
-                      ? 'bg-[#EFF6FF] text-[#1D4ED8]'
-                      : 'hover:bg-[#F8FAFC] text-[#0F172A]'
+                      ? 'bg-brand-soft text-brand'
+                      : 'hover:bg-surface-muted/50 text-ink'
                   }`}
                 >
                   <div className="min-w-0">
@@ -179,13 +240,15 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
                       <span className="font-mono text-[11px] opacity-65 tabular-nums">
                         {String(ch.order).padStart(2, '0')}
                       </span>
-                      <span className="truncate">{ch.shortName}</span>
+                      <span className="truncate">
+                        {lang === 'hi' && ch.hiName ? ch.hiName : ch.shortName}
+                      </span>
                     </div>
-                    <div className="text-[10px] text-[#64748B] mt-0.5 truncate">
+                    <div className="text-[10px] text-muted mt-0.5 truncate">
                       {ch.priorityTier} · {ch.avgPerShift}
                     </div>
                   </div>
-                  <span className="font-mono text-[11px] font-semibold text-[#475569] shrink-0 tabular-nums">
+                  <span className="font-mono text-[11px] font-semibold text-secondary shrink-0 tabular-nums">
                     {qCount}
                   </span>
                 </button>
@@ -194,52 +257,62 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
           </div>
         </aside>
 
-        {/* Right Main Content: Active Chapter Header, Revision Sheet, Filters & Questions */}
+        {/* Right Main Content */}
         {activeChapter && (
-          <div className="lg:col-span-8 xl:col-span-9 space-y-5">
+          <div className="lg:col-span-8 xl:col-span-9 space-y-4">
             {/* Chapter Header Card */}
-            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
+            <div className="bg-surface border border-hairline rounded-2xl p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div>
-                  <div className={`text-xs font-semibold uppercase tracking-wider ${subjectMeta.accentTextClass}`}>
-                    {subjectMeta.name} · Chapter {String(activeChapter.order).padStart(2, '0')} ·{' '}
-                    {activeChapter.category}
+                  <div className="text-xs font-semibold uppercase tracking-wider text-brand">
+                    {lang === 'hi' && subjectMeta.hiName ? subjectMeta.hiName : subjectMeta.name} ·
+                    Ch. {String(activeChapter.order).padStart(2, '0')} · {activeChapter.category}
                   </div>
-                  <h1 className="font-display text-2xl font-bold text-[#0F172A] mt-1">
-                    {activeChapter.name}
+                  <h1 className="font-display text-xl sm:text-2xl font-bold text-ink mt-1">
+                    {lang === 'hi' && activeChapter.hiName ? activeChapter.hiName : activeChapter.name}
                   </h1>
-                  <p className="text-xs text-[#475569] mt-1.5 leading-relaxed">
+                  <p className="text-xs text-secondary mt-1.5 leading-relaxed">
                     {activeChapter.summary}
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isGeneratingPdf}
-                  onClick={() => onDownloadChapterPdf(activeChapter)}
-                  className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E293B] disabled:opacity-60 transition-colors"
-                >
-                  <FileDown className="w-3.5 h-3.5" />
-                  Chapter PDF
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onOpenAiGenerator}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-brand/30 bg-brand-soft text-brand text-xs font-semibold hover:opacity-90 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {lang === 'hi' ? 'AI प्रश्न' : 'AI Practice'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isGeneratingPdf}
+                    onClick={() => onDownloadChapterPdf(activeChapter)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand text-white text-xs font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    Chapter PDF
+                  </button>
+                </div>
               </div>
 
-              {/* Collapsible Formulas / Logic Rules / Key Revision Facts */}
+              {/* Collapsible Formulas / Revision Facts */}
               {activeChapter.coreFormulas.length > 0 && (
-                <div className="pt-3 border-t border-[#E2E8F0]">
+                <div className="pt-3 border-t border-hairline">
                   <button
                     type="button"
                     onClick={() => setShowFormulas((v) => !v)}
-                    className="w-full flex items-center justify-between text-xs font-semibold text-[#0F172A]"
+                    className="w-full flex items-center justify-between text-xs font-semibold text-ink cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-1.5">
-                      <BookOpen className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                      <BookOpen className="w-3.5 h-3.5 text-brand" />
                       {subjectMeta.formulaLabel} ({activeChapter.coreFormulas.length})
                     </span>
                     {showFormulas ? (
-                      <ChevronUp className="w-4 h-4 text-[#64748B]" />
+                      <ChevronUp className="w-4 h-4 text-muted" />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-[#64748B]" />
+                      <ChevronDown className="w-4 h-4 text-muted" />
                     )}
                   </button>
 
@@ -248,10 +321,10 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
                       {activeChapter.coreFormulas.map((item, idx) => (
                         <div
                           key={idx}
-                          className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg px-3.5 py-2.5"
+                          className="bg-surface-muted/50 border border-hairline rounded-xl px-3.5 py-2.5"
                         >
-                          <div className="text-[11px] font-bold text-[#0F172A]">{item.label}</div>
-                          <div className="font-mono text-[11px] text-[#334155] mt-1 leading-relaxed">
+                          <div className="text-[11px] font-bold text-ink">{item.label}</div>
+                          <div className="font-mono text-[11px] text-secondary mt-1 leading-relaxed">
                             {item.expression}
                           </div>
                         </div>
@@ -263,25 +336,29 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
             </div>
 
             {/* Filter Toolbar */}
-            <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 flex flex-wrap items-center gap-3">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="bg-surface border border-hairline rounded-2xl p-3.5 flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[180px]">
+                <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search question, sub-topic, trick..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#CBD5E1] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
+                  placeholder={
+                    lang === 'hi'
+                      ? 'प्रश्न, उप-विषय या ट्रिक खोजें...'
+                      : 'Search question, sub-topic, trick...'
+                  }
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-hairline bg-surface text-xs text-ink focus:outline-none focus:border-brand"
                 />
               </div>
 
               <select
                 value={examFilter}
                 onChange={(e) => setExamFilter(e.target.value as 'all' | ExamName)}
-                className="rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                className="rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink"
               >
-                <option value="all">All Exams</option>
-                {ALL_EXAMS.map((ex) => (
+                <option value="all">{lang === 'hi' ? 'सभी परीक्षाएँ' : 'All Exams'}</option>
+                {trackExams.map((ex) => (
                   <option key={ex} value={ex}>
                     {ex}
                   </option>
@@ -291,11 +368,15 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
               <select
                 value={String(yearFilter)}
                 onChange={(e) =>
-                  setYearFilter(e.target.value === 'all' ? 'all' : (Number(e.target.value) as ExamYear))
+                  setYearFilter(
+                    e.target.value === 'all' ? 'all' : (Number(e.target.value) as ExamYear)
+                  )
                 }
-                className="rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                className="rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink"
               >
-                <option value="all">2025 & 2026</option>
+                <option value="all">2023–2026</option>
+                <option value="2023">2023</option>
+                <option value="2024">2024</option>
                 <option value="2025">2025</option>
                 <option value="2026">2026</option>
               </select>
@@ -303,7 +384,7 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
               <select
                 value={diffFilter}
                 onChange={(e) => setDiffFilter(e.target.value as 'all' | DifficultyLevel)}
-                className="rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                className="rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink"
               >
                 <option value="all">All Levels</option>
                 <option value="Easy">Easy</option>
@@ -314,43 +395,64 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setOnlyBookmarked((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                   onlyBookmarked
-                    ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#92400E]'
-                    : 'bg-white border-[#CBD5E1] text-[#475569] hover:text-[#0F172A]'
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                    : 'bg-surface border-hairline text-secondary hover:text-ink'
                 }`}
               >
                 <Bookmark className="w-3.5 h-3.5" />
                 Saved
               </button>
 
+              {lang === 'hi' && untranslatedVisible.length > 0 && (
+                <button
+                  type="button"
+                  disabled={translating}
+                  onClick={() => void handleTranslateVisible()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                >
+                  {translating ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Globe className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {translating
+                      ? 'हिन्दी अनुवाद जारी...'
+                      : `हिन्दी में अनुवाद करें (${Math.min(10, untranslatedVisible.length)})`}
+                  </span>
+                </button>
+              )}
+
               <div className="flex items-center gap-2 ml-auto text-xs">
                 <button
                   type="button"
                   onClick={expandAll}
-                  className="text-[#1D4ED8] font-medium hover:underline"
+                  className="text-brand font-medium hover:underline cursor-pointer"
                 >
-                  Show All Sol.
+                  {lang === 'hi' ? 'सभी समाधान' : 'Show All Sol.'}
                 </button>
-                <span className="text-[#CBD5E1]">|</span>
+                <span className="text-muted">|</span>
                 <button
                   type="button"
                   onClick={collapseAll}
-                  className="text-[#64748B] font-medium hover:text-[#0F172A]"
+                  className="text-muted font-medium hover:text-ink cursor-pointer"
                 >
-                  Hide
+                  {lang === 'hi' ? 'छुपाएँ' : 'Hide'}
                 </button>
               </div>
             </div>
 
             {/* Question List */}
             {filteredQuestions.length === 0 ? (
-              <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center text-xs text-[#64748B]">
+              <div className="bg-surface border border-hairline rounded-2xl p-8 text-center text-xs text-muted">
                 No questions match your current filters in this chapter.
               </div>
             ) : (
               <div className="space-y-4">
                 {filteredQuestions.map((q, idx) => {
+                  const loc = getLocalizedQuestionText(q, lang, hindiCache);
                   const chosen = selectedAnswers[q.id];
                   const isAnswered = chosen !== undefined;
                   const isExpanded = Boolean(expandedSolutions[q.id]) || isAnswered;
@@ -359,12 +461,14 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
                   return (
                     <article
                       key={q.id}
-                      className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4"
+                      className={`bg-surface border border-hairline rounded-2xl ${
+                        mobileMode ? 'p-3.5 space-y-3' : 'p-5 space-y-4'
+                      }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono font-bold text-[#0F172A]">Q{idx + 1}.</span>
-                          <span className={`font-semibold ${subjectMeta.accentTextClass}`}>
+                          <span className="font-mono font-bold text-ink">Q{idx + 1}.</span>
+                          <span className="font-semibold text-brand">
                             {q.exam} {q.stage}
                           </span>
                           <span>·</span>
@@ -372,40 +476,58 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
                             {q.examDate} ({q.shift})
                           </span>
                           <span>·</span>
-                          <span className="text-[#334155] font-medium">{q.subTopic}</span>
+                          <span className="text-ink font-medium">{q.subTopic}</span>
                           <span>·</span>
-                          <span>{q.difficulty === 'Moderate' ? 'Medium' : q.difficulty === 'Challenging' ? 'Hard' : 'Easy'}</span>
+                          <span>
+                            {q.difficulty === 'Moderate'
+                              ? 'Medium'
+                              : q.difficulty === 'Challenging'
+                                ? 'Hard'
+                                : 'Easy'}
+                          </span>
+                          {q.sourceType === 'ai-generated' && (
+                            <>
+                              <span>·</span>
+                              <span className="text-accent font-semibold">AI Generated</span>
+                            </>
+                          )}
                         </div>
 
                         <button
                           type="button"
                           onClick={() => onToggleBookmark(q.id)}
                           aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark question'}
-                          className={`p-1 rounded-md transition-colors ${
+                          className={`p-1 rounded-md transition-colors cursor-pointer ${
                             isBookmarked
-                              ? 'text-[#D97706] bg-[#FEF3C7]'
-                              : 'text-[#94A3B8] hover:text-[#0F172A]'
+                              ? 'text-amber-600 bg-amber-500/15'
+                              : 'text-muted hover:text-ink'
                           }`}
                         >
                           <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
                         </button>
                       </div>
 
-                      <p className="text-sm font-medium text-[#0F172A] leading-relaxed">
-                        {q.questionText}
+                      <p
+                        className={`${
+                          mobileMode ? 'text-[13px]' : 'text-sm'
+                        } font-medium text-ink leading-relaxed`}
+                      >
+                        {loc.questionText}
                       </p>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {q.options.map((opt, oi) => {
+                        {loc.options.map((opt, oi) => {
                           const isChosen = chosen === oi;
                           const isCorrect = oi === q.correctIndex;
                           let cls =
-                            'bg-[#F8FAFC] border-[#E2E8F0] text-[#334155] hover:border-[#94A3B8]';
+                            'bg-surface-muted/40 border-hairline text-ink hover:border-brand';
                           if (isAnswered) {
                             if (isCorrect) {
-                              cls = 'bg-[#F0FDF4] border-[#86EFAC] text-[#14532D] font-semibold';
+                              cls =
+                                'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-900 dark:text-emerald-200 font-semibold';
                             } else if (isChosen) {
-                              cls = 'bg-[#FEF2F2] border-[#FCA5A5] text-[#991B1B] font-semibold';
+                              cls =
+                                'bg-rose-50 dark:bg-rose-950/40 border-rose-500 text-rose-900 dark:text-rose-200 font-semibold';
                             }
                           }
                           return (
@@ -413,7 +535,9 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
                               key={oi}
                               type="button"
                               onClick={() => onSelectAnswer(q.id, oi)}
-                              className={`text-left px-3.5 py-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 transition-colors ${cls}`}
+                              className={`text-left px-3.5 ${
+                                mobileMode ? 'py-2' : 'py-2.5'
+                              } rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${cls}`}
                             >
                               <span>
                                 <span className="font-mono font-bold mr-1.5">
@@ -422,10 +546,10 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
                                 {opt}
                               </span>
                               {isAnswered && isCorrect && (
-                                <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                               )}
                               {isAnswered && isChosen && !isCorrect && (
-                                <XCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
+                                <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
                               )}
                             </button>
                           );
@@ -436,47 +560,51 @@ export const ChapterBankSection: React.FC<ChapterBankSectionProps> = ({
                         <button
                           type="button"
                           onClick={() => toggleSolution(q.id)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline cursor-pointer"
                         >
-                          {isExpanded ? 'Hide Step-by-Step Solution' : 'View Solution & Trick'}
+                          {isExpanded
+                            ? lang === 'hi'
+                              ? 'समाधान छुपाएँ'
+                              : 'Hide Step-by-Step Solution'
+                            : lang === 'hi'
+                              ? 'समाधान और ट्रिक देखें'
+                              : 'View Solution & Trick'}
                           {isExpanded ? (
                             <ChevronUp className="w-3.5 h-3.5" />
                           ) : (
                             <ChevronDown className="w-3.5 h-3.5" />
                           )}
                         </button>
-                        <span className="font-mono text-[11px] text-[#94A3B8]">{q.id}</span>
+                        <span className="font-mono text-[11px] text-muted">{q.id}</span>
                       </div>
 
                       {isExpanded && (
-                        <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-4 space-y-2.5 text-xs">
-                          <div className="font-semibold text-[#15803D]">
-                            Correct Answer: ({OPTION_LABELS[q.correctIndex]}){' '}
-                            {q.options[q.correctIndex]}
+                        <div className="bg-surface-muted/50 border border-hairline rounded-xl p-4 space-y-2.5 text-xs">
+                          <div className="font-semibold text-accent">
+                            {lang === 'hi' ? 'सही उत्तर: ' : 'Correct Answer: '}(
+                            {OPTION_LABELS[q.correctIndex]}) {loc.options[q.correctIndex]}
                           </div>
                           <div>
-                            <div className="font-semibold text-[#0F172A] mb-1">
-                              {activeSubject === 'gs'
-                                ? 'Detailed Explanation'
-                                : 'Step-by-Step Solution'}
+                            <div className="font-semibold text-ink mb-1">
+                              {lang === 'hi'
+                                ? 'विस्तृत चरण-दर-चरण व्याख्या'
+                                : 'Step-by-Step Explanation'}
                             </div>
-                            <ol className="list-decimal list-inside space-y-1 text-[#334155]">
-                              {q.stepByStep.map((st, si) => (
+                            <ol className="list-decimal list-inside space-y-1 text-secondary">
+                              {loc.stepByStep.map((st, si) => (
                                 <li key={si}>{st}</li>
                               ))}
                             </ol>
                           </div>
-                          <div className="pt-2 border-t border-[#E2E8F0] space-y-1.5">
-                            <div className="text-[#92400E]">
+                          <div className="pt-2 border-t border-hairline space-y-1.5">
+                            <div className="text-amber-700 dark:text-amber-300">
                               <span className="font-semibold inline-flex items-center gap-1 mr-1">
                                 <Lightbulb className="w-3.5 h-3.5" />
                                 {subjectMeta.trickLabel}:
                               </span>
-                              {q.shortcutTrick}
+                              {loc.shortcutTrick}
                             </div>
-                            <div className="font-mono text-[11px] text-[#475569]">
-                              {q.formula}
-                            </div>
+                            <div className="font-mono text-[11px] text-muted">{q.formula}</div>
                           </div>
                         </div>
                       )}

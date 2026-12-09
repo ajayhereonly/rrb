@@ -1,33 +1,126 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   DESIGN TOKENS — DEFAULT: ROYAL INDIGO & EMERALD ACADEMIC LIGHT
+   ========================================================================== */
+:root,
+html[data-theme="royal-indigo"] {
+  --bg-canvas: #F5F7FF;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #EEF2FF;
+  --text-ink: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #64748B;
+  --border-hairline: #DDE4F4;
+  --color-primary: #4338CA;
+  --color-primary-hover: #3730A3;
+  --color-primary-soft: #EEF2FF;
+  --color-accent: #059669;
+  --color-accent-soft: #ECFDF5;
+  --font-display-active: "Outfit", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-body-active: "Plus Jakarta Sans", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-mono-active: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Executive Deep Slate Dark */
+html[data-theme="deep-slate-dark"] {
+  --bg-canvas: #0B1120;
+  --bg-surface: #111827;
+  --bg-surface-muted: #1E293B;
+  --text-ink: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --border-hairline: #1F2937;
+  --color-primary: #6366F1;
+  --color-primary-hover: #818CF8;
+  --color-primary-soft: rgba(99, 102, 241, 0.16);
+  --color-accent: #10B981;
+  --color-accent-soft: rgba(16, 185, 129, 0.14);
+}
+
+/* Navy & Saffron Heritage Light */
+html[data-theme="navy-saffron"] {
+  --bg-canvas: #FDFBF7;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #F5F0E6;
+  --text-ink: #172033;
+  --text-secondary: #3B475E;
+  --text-muted: #667085;
+  --border-hairline: #E7DFD1;
+  --color-primary: #1E3A8A;
+  --color-primary-hover: #172554;
+  --color-primary-soft: #EFF6FF;
+  --color-accent: #D97706;
+  --color-accent-soft: #FFFBEB;
+}
+
+/* Teal & Amber Editorial Light */
+html[data-theme="teal-editorial"] {
+  --bg-canvas: #F3FAF8;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #E6F4F1;
+  --text-ink: #0F1F1D;
+  --text-secondary: #334E4A;
+  --text-muted: #5A7570;
+  --border-hairline: #D4E7E3;
+  --color-primary: #0F766E;
+  --color-primary-hover: #115E59;
+  --color-primary-soft: #F0FDFA;
+  --color-accent: #B45309;
+  --color-accent-soft: #FFFBEB;
+}
+
+/* Custom Theme inherits light surface polarity and injects custom --color-primary & --color-accent */
+html[data-theme="custom"] {
+  --bg-canvas: #F6F8FC;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #EEF2F7;
+  --text-ink: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #64748B;
+  --border-hairline: #DCE3EE;
+}
+
+/* ==========================================================================
+   TYPOGRAPHY PAIRINGS
+   ========================================================================== */
+html[data-font="outfit-jakarta"] {
+  --font-display-active: "Outfit", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-body-active: "Plus Jakarta Sans", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-font="manrope-public"] {
+  --font-display-active: "Manrope", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-body-active: "Public Sans", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-font="fraunces-serif"] {
+  --font-display-active: "Fraunces", "Noto Sans Devanagari", Georgia, serif;
+  --font-body-active: "Source Serif 4", "Noto Sans Devanagari", Georgia, serif;
+}
+
+html[data-font="bricolage-manrope"] {
+  --font-display-active: "Bricolage Grotesque", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-body-active: "Manrope", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+}
 
 @theme {
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-
-  --color-canvas: #F8FAFC;
-  --color-surface: #FFFFFF;
-  --color-surface-muted: #F1F5F9;
-  --color-ink: #0F172A;
-  --color-ink-secondary: #475569;
-  --color-ink-muted: #64748B;
-  --color-border-hairline: #E2E8F0;
-  --color-cobalt: #1D4ED8;
-  --color-cobalt-hover: #1E40AF;
-  --color-emerald-key: #047857;
-  --color-amber-trick: #B45309;
+  --font-display: var(--font-display-active);
+  --font-sans: var(--font-body-active);
+  --font-mono: var(--font-mono-active);
 }
 
 @layer base {
   html {
-    font-family: var(--font-sans);
+    font-family: var(--font-body-active);
     scroll-behavior: smooth;
-    color: var(--color-ink);
-    background-color: var(--color-canvas);
+    color: var(--text-ink);
+    background-color: var(--bg-canvas);
   }
 
   h1, h2, h3, h4 {
-    font-family: var(--font-display);
+    font-family: var(--font-display-active);
     text-wrap: balance;
   }
 
@@ -36,8 +129,37 @@
   }
 }
 
+/* Semantic Theme Utilities */
+.bg-canvas { background-color: var(--bg-canvas); }
+.bg-surface { background-color: var(--bg-surface); }
+.bg-surface-muted { background-color: var(--bg-surface-muted); }
+.text-ink { color: var(--text-ink); }
+.text-secondary { color: var(--text-secondary); }
+.text-muted { color: var(--text-muted); }
+.border-hairline { border-color: var(--border-hairline); }
+
+.bg-brand { background-color: var(--color-primary); }
+.bg-brand:hover { background-color: var(--color-primary-hover); }
+.bg-brand-soft { background-color: var(--color-primary-soft); }
+.text-brand { color: var(--color-primary); }
+.border-brand { border-color: var(--color-primary); }
+
+.bg-accent { background-color: var(--color-accent); }
+.bg-accent-soft { background-color: var(--color-accent-soft); }
+.text-accent { color: var(--color-accent); }
+.border-accent { border-color: var(--color-accent); }
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Compact Mobile Mode Overrides (fits question + 4 options with minimal scroll) */
+html.mobile-compact {
+  font-size: 14.5px;
+}
+
+html.mobile-compact body {
+  padding-bottom: 68px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,35 +1,49 @@
 import React from 'react';
-import { SubjectId, SubjectScope, TestSubjectScope } from '../types/exam';
 import {
-  MATH_QUESTIONS,
-  REASONING_QUESTIONS,
-  GS_QUESTIONS,
-  ALL_QUESTIONS,
+  ExamTrack,
+  SubjectId,
+  SubjectScope,
+  TestSubjectScope,
+} from '../types/exam';
+import {
+  getQuestionsBySubject,
+  getQuestionsByTrack,
+  getSubjectsByTrack,
 } from '../data';
-import { Calculator, Brain, Globe, Layers } from 'lucide-react';
+import { useStudyStore } from '../context/StudyStoreContext';
+import {
+  BookOpen,
+  Brain,
+  Calculator,
+  Compass,
+  FlaskConical,
+  Globe,
+  Languages,
+  Layers,
+} from 'lucide-react';
 
-interface ThreeVariantProps {
+interface BaseProps {
+  examTrack?: ExamTrack;
+  showCounts?: boolean;
+  className?: string;
+}
+
+interface ThreeVariantProps extends BaseProps {
   variant: 'three';
   value: SubjectId;
   onChange: (value: SubjectId) => void;
-  showCounts?: boolean;
-  className?: string;
 }
 
-interface TestsVariantProps {
+interface TestsVariantProps extends BaseProps {
   variant: 'tests';
   value: TestSubjectScope;
   onChange: (value: TestSubjectScope) => void;
-  showCounts?: boolean;
-  className?: string;
 }
 
-interface AnalyticsVariantProps {
+interface AnalyticsVariantProps extends BaseProps {
   variant: 'analytics';
   value: SubjectScope;
   onChange: (value: SubjectScope) => void;
-  showCounts?: boolean;
-  className?: string;
 }
 
 type SubjectSwitcherProps = ThreeVariantProps | TestsVariantProps | AnalyticsVariantProps;
@@ -40,73 +54,95 @@ interface TabOption {
   shortLabel: string;
   countText: string;
   icon: React.ReactNode;
-  activeTextClass: string;
+}
+
+function getSubjectIcon(id: SubjectId): React.ReactNode {
+  switch (id) {
+    case 'math':
+      return <Calculator className="w-3.5 h-3.5 shrink-0" />;
+    case 'reasoning':
+      return <Brain className="w-3.5 h-3.5 shrink-0" />;
+    case 'gs':
+      return <Globe className="w-3.5 h-3.5 shrink-0" />;
+    case 'raj-gk':
+      return <Compass className="w-3.5 h-3.5 shrink-0" />;
+    case 'raj-cdp':
+      return <BookOpen className="w-3.5 h-3.5 shrink-0" />;
+    case 'raj-math-sci':
+      return <FlaskConical className="w-3.5 h-3.5 shrink-0" />;
+    case 'raj-cet-lang':
+      return <Languages className="w-3.5 h-3.5 shrink-0" />;
+    default:
+      return <Layers className="w-3.5 h-3.5 shrink-0" />;
+  }
 }
 
 export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
   variant,
   value,
   onChange,
+  examTrack = 'rrb',
   showCounts = true,
   className = '',
 }) => {
-  const mathOpt: TabOption = {
-    id: 'math',
-    label: 'Mathematics',
-    shortLabel: 'Math',
-    countText: `${MATH_QUESTIONS.length} Qs`,
-    icon: <Calculator className="w-3.5 h-3.5 shrink-0" />,
-    activeTextClass: 'text-[#1D4ED8]',
-  };
+  const { preferences } = useStudyStore();
+  const lang = preferences.language;
+  const subjects = getSubjectsByTrack(examTrack);
+  const trackQuestions = getQuestionsByTrack(examTrack);
 
-  const reasOpt: TabOption = {
-    id: 'reasoning',
-    label: 'Reasoning',
-    shortLabel: 'Reasoning',
-    countText: `${REASONING_QUESTIONS.length} Qs`,
-    icon: <Brain className="w-3.5 h-3.5 shrink-0" />,
-    activeTextClass: 'text-[#7C3AED]',
-  };
-
-  const gsOpt: TabOption = {
-    id: 'gs',
-    label: 'General Studies',
-    shortLabel: 'GS',
-    countText: `${GS_QUESTIONS.length} Qs`,
-    icon: <Globe className="w-3.5 h-3.5 shrink-0" />,
-    activeTextClass: 'text-[#0F766E]',
-  };
+  const subjectOptions: TabOption[] = subjects.map((subj) => {
+    const qCount = getQuestionsBySubject(subj.id, examTrack).length;
+    return {
+      id: subj.id,
+      label: lang === 'hi' && subj.hiName ? subj.hiName : subj.name,
+      shortLabel: lang === 'hi' && subj.hiName ? subj.hiName.split(' ')[0] : subj.shortName,
+      countText: `${qCount} Qs`,
+      icon: getSubjectIcon(subj.id),
+    };
+  });
 
   const combinedOpt: TabOption = {
     id: 'combined',
-    label: 'Combined 3-Subject CBT',
-    shortLabel: '3-Subject CBT',
-    countText: 'Full Mock',
+    label:
+      examTrack === 'rajasthan'
+        ? lang === 'hi'
+          ? 'संयुक्त REET / 2nd ग्रेड / CET मॉक'
+          : 'Combined Full Rajasthan Mock'
+        : lang === 'hi'
+          ? 'संयुक्त 3-विषय RRB CBT'
+          : 'Combined 3-Subject CBT',
+    shortLabel: examTrack === 'rajasthan' ? 'Full Raj.' : '3-Subj CBT',
+    countText: lang === 'hi' ? 'फुल मॉक' : 'Full Mock',
     icon: <Layers className="w-3.5 h-3.5 shrink-0" />,
-    activeTextClass: 'text-[#0F172A]',
   };
 
   const allOpt: TabOption = {
     id: 'all',
-    label: 'All 3 Subjects',
-    shortLabel: 'All 3',
-    countText: `${ALL_QUESTIONS.length} Qs`,
+    label:
+      examTrack === 'rajasthan'
+        ? lang === 'hi'
+          ? 'सभी 4 राजस्थान विषय'
+          : 'All 4 Rajasthan Subjects'
+        : lang === 'hi'
+          ? 'सभी 3 RRB विषय'
+          : 'All 3 Subjects',
+    shortLabel: lang === 'hi' ? 'सभी' : 'All',
+    countText: `${trackQuestions.length} Qs`,
     icon: <Layers className="w-3.5 h-3.5 shrink-0" />,
-    activeTextClass: 'text-[#0F172A]',
   };
 
   const options: TabOption[] =
     variant === 'three'
-      ? [mathOpt, reasOpt, gsOpt]
+      ? subjectOptions
       : variant === 'tests'
-        ? [mathOpt, reasOpt, gsOpt, combinedOpt]
-        : [allOpt, mathOpt, reasOpt, gsOpt];
+        ? [...subjectOptions, combinedOpt]
+        : [allOpt, ...subjectOptions];
 
   return (
     <div
       role="tablist"
       aria-label="Subject switcher"
-      className={`inline-flex flex-wrap items-center gap-1 rounded-xl bg-[#F1F5F9] p-1 border border-[#E2E8F0] ${className}`}
+      className={`inline-flex flex-wrap items-center gap-1 rounded-xl bg-surface-muted/80 p-1 border border-hairline ${className}`}
     >
       {options.map((opt) => {
         const isActive = value === opt.id;
@@ -117,10 +153,10 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
             aria-selected={isActive}
             type="button"
             onClick={() => (onChange as (val: string) => void)(opt.id)}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
               isActive
-                ? `bg-white shadow-xs ${opt.activeTextClass}`
-                : 'text-[#475569] hover:text-[#0F172A] hover:bg-white/50'
+                ? 'bg-surface text-brand shadow-xs'
+                : 'text-secondary hover:text-ink hover:bg-surface/60'
             }`}
           >
             {opt.icon}
@@ -129,7 +165,7 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
             {showCounts && (
               <span
                 className={`font-mono text-[11px] tabular-nums ${
-                  isActive ? 'opacity-80' : 'text-[#64748B]'
+                  isActive ? 'text-brand opacity-85' : 'text-muted'
                 }`}
               >
                 {opt.countText}

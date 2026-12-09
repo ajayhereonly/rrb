@@ -1,136 +1,124 @@
 /**
- * Firestore Security Rules Verification Specification
- * Covers valid learner flows and the Dirty Dozen adversarial payloads from security_spec.md.
+ * Firestore Security Rules — Dirty Dozen Verification Specification
+ * Covers all 12 adversarial attack vectors defined in security_spec.md.
+ * Run against the Firebase Emulator Suite (`@firebase/rules-unit-testing`) when executing local integration tests.
  */
 
-export interface SecurityRuleTestCase {
-  id: string;
-  description: string;
+export interface DirtyDozenCase {
+  id: number;
+  name: string;
+  actor: 'anonymous' | 'unverified' | 'bob' | 'alice';
   operation: 'get' | 'list' | 'create' | 'update' | 'delete';
   path: string;
-  auth: { uid: string; email_verified: boolean } | null;
-  expected: 'ALLOW' | 'DENY';
+  payload?: Record<string, unknown>;
+  expected: 'PERMISSION_DENIED';
 }
 
-export const FIRESTORE_RULE_TEST_CASES: SecurityRuleTestCase[] = [
+export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
   {
-    id: 'valid-profile-create',
-    description: 'Verified owner creates /users/{uid} with strict schema and server timestamps',
-    operation: 'create',
-    path: '/users/user_alpha',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'ALLOW',
-  },
-  {
-    id: 'valid-profile-update',
-    description: 'Verified owner updates bookmarks and completedPlanTasks without altering uid or createdAt',
-    operation: 'update',
-    path: '/users/user_alpha',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'ALLOW',
-  },
-  {
-    id: 'valid-attempt-create',
-    description: 'Verified owner creates immutable testAttempt after parent user doc exists',
-    operation: 'create',
-    path: '/users/user_alpha/testAttempts/att_101',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'ALLOW',
-  },
-  {
-    id: 'deny-unauth-read',
-    description: 'Dirty Dozen #1: Unauthenticated read of user profile is denied',
+    id: 1,
+    name: 'Unauthenticated Profile Read',
+    actor: 'anonymous',
     operation: 'get',
-    path: '/users/user_alpha',
-    auth: null,
-    expected: 'DENY',
+    path: '/users/alice',
+    expected: 'PERMISSION_DENIED',
   },
   {
-    id: 'deny-cross-user-read',
-    description: 'Dirty Dozen #2: Cross-user read of another user test attempts is denied',
-    operation: 'list',
-    path: '/users/user_alpha/testAttempts',
-    auth: { uid: 'user_beta', email_verified: true },
-    expected: 'DENY',
+    id: 2,
+    name: 'Cross-User PII Theft',
+    actor: 'bob',
+    operation: 'get',
+    path: '/users/alice',
+    expected: 'PERMISSION_DENIED',
   },
   {
-    id: 'deny-user-enumeration',
-    description: 'Dirty Dozen #3: Listing /users collection is denied for all users',
-    operation: 'list',
-    path: '/users',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'DENY',
-  },
-  {
-    id: 'deny-unverified-write',
-    description: 'Dirty Dozen #4: Unverified email cannot write profile or test attempts',
+    id: 3,
+    name: 'Unverified Email Write',
+    actor: 'unverified',
     operation: 'create',
-    path: '/users/user_unverified',
-    auth: { uid: 'user_unverified', email_verified: false },
-    expected: 'DENY',
+    path: '/users/unverified_uid',
+    payload: { uid: 'unverified_uid', displayName: 'Spoof', email: 's@example.com' },
+    expected: 'PERMISSION_DENIED',
   },
   {
-    id: 'deny-uid-spoofing',
-    description: 'Dirty Dozen #5: Owner cannot write mismatched uid field inside payload',
+    id: 4,
+    name: 'Shadow Field Injection (isAdmin)',
+    actor: 'alice',
     operation: 'create',
-    path: '/users/user_alpha/testAttempts/att_spoof',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'DENY',
+    path: '/users/alice',
+    payload: { uid: 'alice', isAdmin: true },
+    expected: 'PERMISSION_DENIED',
   },
   {
-    id: 'deny-orphan-attempt',
-    description: 'Dirty Dozen #6: Cannot create testAttempt before parent /users/{uid} exists',
+    id: 5,
+    name: 'Client Timestamp Forgery',
+    actor: 'alice',
     operation: 'create',
-    path: '/users/user_new/testAttempts/att_orphan',
-    auth: { uid: 'user_new', email_verified: true },
-    expected: 'DENY',
+    path: '/users/alice',
+    payload: { uid: 'alice', createdAt: '2020-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
   },
   {
-    id: 'deny-schema-pollution',
-    description: 'Dirty Dozen #7: Extra fields like role=admin are rejected by keys().hasOnly()',
+    id: 6,
+    name: 'Immutable Field Hijack on Profile Update',
+    actor: 'alice',
     operation: 'update',
-    path: '/users/user_alpha',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'DENY',
+    path: '/users/alice',
+    payload: { uid: 'bob' },
+    expected: 'PERMISSION_DENIED',
   },
   {
-    id: 'deny-attempt-update',
-    description: 'Dirty Dozen #8: Submitted testAttempt cannot be modified retroactively',
-    operation: 'update',
-    path: '/users/user_alpha/testAttempts/att_101',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'DENY',
-  },
-  {
-    id: 'deny-timestamp-forgery',
-    description: 'Dirty Dozen #9: Client-supplied timestamp != request.time is rejected',
+    id: 7,
+    name: 'Orphaned Subcollection Create (Missing Parent)',
+    actor: 'alice',
     operation: 'create',
-    path: '/users/user_alpha/testAttempts/att_backdated',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'DENY',
+    path: '/users/alice/attempts/att_orphan',
+    payload: { id: 'att_orphan', uid: 'alice' },
+    expected: 'PERMISSION_DENIED',
   },
   {
-    id: 'deny-immutable-createdAt',
-    description: 'Dirty Dozen #10: Updating createdAt or uid on user profile is rejected',
-    operation: 'update',
-    path: '/users/user_alpha',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'DENY',
-  },
-  {
-    id: 'deny-oversized-array',
-    description: 'Dirty Dozen #11: Exceeding 250 bookmarks or 50 responses is rejected',
-    operation: 'update',
-    path: '/users/user_alpha',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'DENY',
-  },
-  {
-    id: 'deny-invalid-id-and-math',
-    description: 'Dirty Dozen #12: Invalid document ID or inconsistent correct+wrong!=attempted is rejected',
+    id: 8,
+    name: 'ID Poisoning Attack',
+    actor: 'alice',
     operation: 'create',
-    path: '/users/user_alpha/testAttempts/bad..id',
-    auth: { uid: 'user_alpha', email_verified: true },
-    expected: 'DENY',
+    path: '/users/alice/attempts/bad!id@with#invalid$chars',
+    payload: { id: 'bad!id@with#invalid$chars', uid: 'alice' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 9,
+    name: 'Attempt Identity Spoofing',
+    actor: 'alice',
+    operation: 'create',
+    path: '/users/alice/attempts/att_spoof',
+    payload: { id: 'att_spoof', uid: 'bob' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 10,
+    name: 'Immutable Attempt Update Tampering',
+    actor: 'alice',
+    operation: 'update',
+    path: '/users/alice/attempts/att_1',
+    payload: { netScore: 999 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 11,
+    name: 'Array Exhaustion (Denial of Wallet)',
+    actor: 'alice',
+    operation: 'update',
+    path: '/users/alice',
+    payload: { bookmarkedIds: Array.from({ length: 500 }, (_, i) => `q_${i}`) },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 12,
+    name: 'Daily Log Invalid DateKey & Overflow Study Minutes',
+    actor: 'alice',
+    operation: 'create',
+    path: '/users/alice/dailyLogs/invalid_date',
+    payload: { dateKey: 'invalid_date', uid: 'alice', studyMinutes: 99999 },
+    expected: 'PERMISSION_DENIED',
   },
 ];

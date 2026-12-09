@@ -1,162 +1,152 @@
 {
   "entities": {
-    "UserStudyProfile": {
-      "title": "User Study Profile",
-      "description": "Authenticated learner profile storing bookmarks and 7-day study plan checklist progress synced across devices.",
+    "UserProfile": {
+      "title": "User Profile & Preferences",
+      "description": "Authenticated learner profile, visual theme, typography, language, mobile mode, exam goal settings, bookmarks, and checklist progress.",
       "type": "object",
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Firebase Auth UID matching the document ID."
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "displayName": {
           "type": "string",
-          "description": "Learner display name from Google account."
+          "maxLength": 120
         },
         "email": {
           "type": "string",
-          "description": "Verified email address of the learner."
+          "format": "email",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "preferences": {
+          "type": "object",
+          "description": "Theme preset, custom hex colors, font pairing, language (en/hi), mobileMode flag, target exam ID/date, daily study targets."
         },
         "bookmarkedIds": {
           "type": "array",
-          "description": "List of bookmarked math question IDs (max 250).",
-          "items": {
-            "type": "string"
-          }
+          "description": "Up to 400 saved question IDs."
         },
         "completedPlanTasks": {
           "type": "array",
-          "description": "List of completed 7-day recovery plan task IDs (max 100).",
-          "items": {
-            "type": "string"
-          }
+          "description": "Up to 250 completed 7-day study plan task IDs."
+        },
+        "lastEmailSentDate": {
+          "type": "string",
+          "maxLength": 20
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when profile was created."
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the latest profile update."
+          "format": "date-time"
         }
       },
       "required": [
         "uid",
         "displayName",
         "email",
+        "photoURL",
+        "preferences",
         "bookmarkedIds",
         "completedPlanTasks",
+        "lastEmailSentDate",
         "createdAt",
         "updatedAt"
       ]
     },
     "TestAttempt": {
-      "title": "RRB Math Test Attempt",
-      "description": "Immutable record of a completed Easy, Medium, Hard, or Mixed CBT test attempt with per-question response timing and accuracy metadata.",
+      "title": "Test Attempt Record",
+      "description": "Immutable record of a completed CBT mock test or practice drill across RRB or Rajasthan exam tracks.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique attempt ID matching the document ID."
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "uid": {
           "type": "string",
-          "description": "Owner Firebase Auth UID matching the parent user document ID."
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "examTrack": {
+          "type": "string",
+          "enum": ["rrb", "rajasthan"]
+        },
+        "subjectScope": {
+          "type": "string",
+          "maxLength": 40
         },
         "title": {
           "type": "string",
-          "description": "Human-readable mock test title."
+          "maxLength": 200
         },
         "difficultyTier": {
           "type": "string",
-          "enum": ["Easy", "Medium", "Hard", "Mixed"],
-          "description": "Difficulty tier of the test."
+          "enum": ["Easy", "Medium", "Hard", "Mixed"]
         },
         "mode": {
           "type": "string",
-          "enum": ["exam", "practice"],
-          "description": "Timed RRB Exam Mode (-1/3 penalty) or Untimed Practice Mode."
+          "enum": ["exam", "practice"]
         },
         "chapterScope": {
           "type": "string",
-          "description": "Chapter filter or All 16 Chapters."
+          "maxLength": 200
         },
         "durationSec": {
-          "type": "number",
-          "description": "Total elapsed duration in seconds."
+          "type": "number"
         },
         "totalQuestions": {
-          "type": "integer",
-          "description": "Total number of questions in the test (1 to 50)."
+          "type": "number"
         },
         "attempted": {
-          "type": "integer",
-          "description": "Number of answered questions."
+          "type": "number"
         },
         "correct": {
-          "type": "integer",
-          "description": "Number of correct answers."
+          "type": "number"
         },
         "wrong": {
-          "type": "integer",
-          "description": "Number of incorrect answers."
+          "type": "number"
         },
         "skipped": {
-          "type": "integer",
-          "description": "Number of unanswered questions."
+          "type": "number"
         },
         "netScore": {
-          "type": "number",
-          "description": "Final score after negative marking."
+          "type": "number"
         },
         "maxScore": {
-          "type": "number",
-          "description": "Maximum possible score."
+          "type": "number"
         },
         "accuracyPct": {
-          "type": "number",
-          "description": "Accuracy percentage (0 to 100)."
+          "type": "number"
         },
         "avgTimePerQSec": {
-          "type": "number",
-          "description": "Average time spent per question in seconds."
+          "type": "number"
         },
         "responses": {
           "type": "array",
-          "description": "Per-question response records (1 to 50 items).",
-          "items": {
-            "type": "object",
-            "properties": {
-              "questionId": { "type": "string" },
-              "chapterId": { "type": "string" },
-              "subTopic": { "type": "string" },
-              "difficulty": { "type": "string" },
-              "selectedIndex": { "type": "integer" },
-              "correctIndex": { "type": "integer" },
-              "timeSpentSec": { "type": "number" }
-            },
-            "required": [
-              "questionId",
-              "chapterId",
-              "subTopic",
-              "difficulty",
-              "selectedIndex",
-              "correctIndex",
-              "timeSpentSec"
-            ]
-          }
+          "description": "Bounded per-question response list (max 150 entries)."
+        },
+        "createdAtMs": {
+          "type": "number"
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the test was submitted."
+          "format": "date-time"
         }
       },
       "required": [
         "id",
         "uid",
+        "examTrack",
+        "subjectScope",
         "title",
         "difficultyTier",
         "mode",
@@ -172,22 +162,178 @@
         "accuracyPct",
         "avgTimePerQSec",
         "responses",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "DailyStudyLog": {
+      "title": "Daily Study Routine & Concept Mastery Log",
+      "description": "Tracks routine blocks completed, study minutes, accuracy, and mastered concepts per YYYY-MM-DD day for next-day recap and Gmail targets.",
+      "type": "object",
+      "properties": {
+        "dateKey": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "completedRoutineIds": {
+          "type": "array",
+          "description": "IDs of daily timetable blocks checked off (max 30)."
+        },
+        "studyMinutes": {
+          "type": "number"
+        },
+        "questionsSolved": {
+          "type": "number"
+        },
+        "correctAnswers": {
+          "type": "number"
+        },
+        "chaptersStudied": {
+          "type": "array",
+          "description": "Chapter names touched today (max 50)."
+        },
+        "conceptsMastered": {
+          "type": "array",
+          "description": "Sub-topic concepts reinforced and mastered today (max 100)."
+        },
+        "emailSent": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "dateKey",
+        "uid",
+        "completedRoutineIds",
+        "studyMinutes",
+        "questionsSolved",
+        "correctAnswers",
+        "chaptersStudied",
+        "conceptsMastered",
+        "emailSent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiGeneratedQuestion": {
+      "title": "AI Generated Practice Question",
+      "description": "User-saved AI-generated question from adaptive concept-mastery drills or the AI Practice Generator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "examTrack": {
+          "type": "string",
+          "enum": ["rrb", "rajasthan"]
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "chapterId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "subTopic": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "exam": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "year": {
+          "type": "number"
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Easy", "Moderate", "Challenging"]
+        },
+        "questionText": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "options": {
+          "type": "array",
+          "description": "Exactly 4 answer options."
+        },
+        "correctIndex": {
+          "type": "number"
+        },
+        "stepByStep": {
+          "type": "array",
+          "description": "Step-by-step explanation array (max 15 items)."
+        },
+        "shortcutTrick": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "formula": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "examTrack",
+        "subject",
+        "chapterId",
+        "subTopic",
+        "exam",
+        "year",
+        "difficulty",
+        "questionText",
+        "options",
+        "correctIndex",
+        "stepByStep",
+        "shortcutTrick",
+        "formula",
         "createdAt"
       ]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": {
-        "$ref": "#/entities/UserStudyProfile"
-      },
-      "description": "Private learner profile document keyed by Firebase Auth UID."
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only learner profile, preferences, bookmarks, and plan progress."
     },
-    "/users/{userId}/testAttempts/{attemptId}": {
-      "schema": {
-        "$ref": "#/entities/TestAttempt"
-      },
-      "description": "Private subcollection of immutable completed test attempts owned by the user."
+    "/users/{userId}/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/TestAttempt" },
+      "description": "Owner-only completed mock test and practice attempts."
+    },
+    "/users/{userId}/dailyLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyStudyLog" },
+      "description": "Owner-only daily study routine progress and mastered concept logs."
+    },
+    "/users/{userId}/aiQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/AiGeneratedQuestion" },
+      "description": "Owner-only saved AI-generated practice questions."
     }
   }
 }

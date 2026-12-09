@@ -37,8 +37,10 @@ export function computeWeaknessReport(
   const subjectMeta = SUBJECT_MAP[subject];
   const chapterMap = new Map(subjectChapters.map((c) => [c.id, c]));
 
-  const idealTimeSec = subject === 'gs' ? 32 : subject === 'reasoning' ? 45 : 50;
-  const slowThresholdSec = subject === 'gs' ? 48 : subject === 'reasoning' ? 62 : 68;
+  const isFastGk = subject === 'gs' || subject === 'raj-gk' || subject === 'raj-cdp';
+  const isMidLogic = subject === 'reasoning' || subject === 'raj-cet-lang';
+  const idealTimeSec = isFastGk ? 34 : isMidLogic ? 45 : 52;
+  const slowThresholdSec = isFastGk ? 50 : isMidLogic ? 62 : 70;
 
   const chAgg = new Map<
     string,

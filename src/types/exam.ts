@@ -1,4 +1,8 @@
-export type SubjectId = 'math' | 'reasoning' | 'gs';
+export type ExamTrack = 'rrb' | 'rajasthan';
+
+export type RrbSubjectId = 'math' | 'reasoning' | 'gs';
+export type RajasthanSubjectId = 'raj-gk' | 'raj-cdp' | 'raj-math-sci' | 'raj-cet-lang';
+export type SubjectId = RrbSubjectId | RajasthanSubjectId;
 
 export type SubjectScope = SubjectId | 'all';
 
@@ -9,11 +13,14 @@ export type ExamName =
   | 'RRB ALP'
   | 'RRB Technician'
   | 'RRB JE'
-  | 'RRB Group D';
+  | 'RRB Group D'
+  | 'REET Level 2'
+  | 'RPSC 2nd Grade'
+  | 'RSMSSB CET Grad';
 
-export type ExamStage = 'CBT-1' | 'CBT-2' | 'CBT';
+export type ExamStage = 'CBT-1' | 'CBT-2' | 'CBT' | 'Paper-1' | 'Paper-2' | 'Mains';
 
-export type ExamYear = 2025 | 2026;
+export type ExamYear = 2023 | 2024 | 2025 | 2026;
 
 export type ExamShift = 'Shift 1' | 'Shift 2' | 'Shift 3';
 
@@ -32,7 +39,14 @@ export type MathCategory =
   | 'General Science (NCERT)'
   | 'Indian Polity, History & Geography'
   | 'Economy, Static & Railway GK'
-  | 'Current Affairs & Tech (2025–2026)';
+  | 'Current Affairs & Tech (2025–2026)'
+  // Rajasthan Track categories
+  | 'Rajasthan History, Culture & Geography'
+  | 'Rajasthan Polity, Schemes & Economy'
+  | 'Child Development, Psychology & RTE'
+  | 'REET & 2nd Grade Mathematics'
+  | 'REET & 2nd Grade Science'
+  | 'CET Reasoning, ICT & Bilingual Skills';
 
 export type PriorityTier = 'Very High' | 'High' | 'Medium';
 
@@ -42,15 +56,62 @@ export type TestDifficultyTier = 'Easy' | 'Medium' | 'Hard' | 'Mixed';
 
 export type TestMode = 'exam' | 'practice';
 
-export type QuestionSourceType = 'shift-pyq' | 'similar-practice';
+export type QuestionSourceType = 'shift-pyq' | 'similar-practice' | 'ai-generated';
+
+export type AppLanguage = 'en' | 'hi';
+
+export type ThemePresetId =
+  | 'royal-indigo'
+  | 'deep-slate-dark'
+  | 'navy-saffron'
+  | 'teal-editorial'
+  | 'custom';
+
+export type FontPairingId =
+  | 'outfit-jakarta'
+  | 'manrope-public'
+  | 'fraunces-serif'
+  | 'bricolage-manrope';
+
+export interface UserPreferences {
+  themeId: ThemePresetId;
+  customPrimary: string;
+  customAccent: string;
+  fontPairing: FontPairingId;
+  language: AppLanguage;
+  mobileMode: boolean;
+  targetExamId: string;
+  targetExamDate: string; // YYYY-MM-DD
+  dailyGoalMinutes: number;
+  dailyGoalQuestions: number;
+  gmailAutoPrompt: boolean;
+}
+
+export interface DailyStudyLog {
+  dateKey: string; // YYYY-MM-DD
+  uid: string;
+  completedRoutineIds: string[];
+  studyMinutes: number;
+  questionsSolved: number;
+  correctAnswers: number;
+  chaptersStudied: string[];
+  conceptsMastered: string[];
+  emailSent: boolean;
+}
 
 export interface SubjectMeta {
   id: SubjectId;
+  examTrack: ExamTrack;
   name: string;
+  hiName: string;
   shortName: string;
+  hiShortName: string;
   description: string;
-  formulaLabel: string; // e.g., 'Core Formulas' | 'Core Logic Rules' | 'Key Revision Facts'
-  trickLabel: string; // e.g., 'Shortcut Trick' | 'Quick-Solve Trick' | 'Memory Hook'
+  hiDescription: string;
+  formulaLabel: string;
+  hiFormulaLabel: string;
+  trickLabel: string;
+  hiTrickLabel: string;
   accentHex: string;
   accentTextClass: string;
   accentBgSoftClass: string;
@@ -58,14 +119,17 @@ export interface SubjectMeta {
 
 export interface ChapterMeta {
   id: string;
-  subject?: SubjectId; // defaults to 'math' for existing math chapters
+  examTrack?: ExamTrack; // defaults to 'rrb'
+  subject?: SubjectId; // defaults to 'math'
   order: number;
   name: string;
+  hiName?: string;
   shortName: string;
   category: MathCategory;
   priorityTier: PriorityTier;
   avgPerShift: string;
   summary: string;
+  hiSummary?: string;
   coreFormulas: {
     label: string;
     expression: string;
@@ -74,11 +138,12 @@ export interface ChapterMeta {
 
 export interface ExamScheduleEntry {
   id: string;
+  examTrack?: ExamTrack;
   exam: ExamName;
   cycle: string;
   stage: ExamStage;
   dateRange: string;
-  yearLabel: '2025' | '2026' | '2025–2026';
+  yearLabel: '2023–2024' | '2025' | '2026' | '2025–2026' | '2023–2026';
   mathQuestionsPerPaper: number;
   reasoningQuestionsPerPaper?: number;
   gsQuestionsPerPaper?: number;
@@ -88,7 +153,8 @@ export interface ExamScheduleEntry {
 
 export interface MathQuestion {
   id: string;
-  subject?: SubjectId; // defaults to 'math' when omitted in legacy math banks
+  examTrack?: ExamTrack; // defaults to 'rrb'
+  subject?: SubjectId; // defaults to 'math'
   chapterId: string;
   subTopic: string;
   exam: ExamName;
@@ -98,12 +164,38 @@ export interface MathQuestion {
   shift: ExamShift;
   difficulty: DifficultyLevel;
   sourceType?: QuestionSourceType;
+  monthKey?: string; // e.g. '2026-12' for Monthly Current Affairs
   questionText: string;
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   stepByStep: string[];
   shortcutTrick: string;
   formula: string;
+  // Optional bilingual Hindi fields (native or cached AI translation)
+  hiQuestionText?: string;
+  hiOptions?: [string, string, string, string];
+  hiStepByStep?: string[];
+  hiShortcutTrick?: string;
+}
+
+export interface MonthlyCurrentAffairItem {
+  id: string;
+  monthKey: string; // '2026-01' .. '2026-12'
+  monthLabel: string;
+  hiMonthLabel: string;
+  category:
+    | 'National'
+    | 'Rajasthan'
+    | 'Railways & Infrastructure'
+    | 'Science & Defence'
+    | 'Economy & Budget'
+    | 'Sports & Awards';
+  examRelevance: ('RRB' | 'REET' | '2nd Grade' | 'CET Grad')[];
+  headline: string;
+  hiHeadline: string;
+  keyFact: string;
+  hiKeyFact: string;
+  mcq: MathQuestion;
 }
 
 export type PdfOutputMode = 'full-solved' | 'practice-workbook';
@@ -112,6 +204,7 @@ export interface PdfExportConfig {
   title: string;
   subtitle: string;
   filename: string;
+  examTrack?: ExamTrack;
   subjectScope?: SubjectScope;
   selectedExams: ExamName[];
   selectedYears: ExamYear[];
@@ -144,6 +237,8 @@ export interface QuestionResponseRecord {
 
 export interface TestAttemptRecord {
   id: string;
+  uid?: string;
+  examTrack?: ExamTrack;
   subjectScope: TestSubjectScope;
   title: string;
   difficultyTier: TestDifficultyTier;
@@ -165,17 +260,20 @@ export interface TestAttemptRecord {
 
 export interface TestLaunchConfig {
   id: string;
+  examTrack?: ExamTrack;
   subjectScope: TestSubjectScope;
   title: string;
   subtitle: string;
   difficultyTier: TestDifficultyTier;
   mode: TestMode;
   chapterScope: string;
-  chapterIds: string[]; // empty = all chapters in subjectScope
-  questionIds?: string[]; // optional explicit question list
+  chapterIds: string[];
+  questionIds?: string[];
+  customQuestions?: MathQuestion[]; // optional explicit AI or CA question set
   questionCount: number;
-  timeLimitSec: number; // used in exam mode
-  sectionCounts?: { math: number; reasoning: number; gs: number }; // for combined 3-subject CBT mocks
+  timeLimitSec: number;
+  sectionCounts?: Partial<Record<SubjectId, number>>;
+  adaptiveMasteryLoop?: boolean; // wrong -> view solution -> next similar question
 }
 
 export type MasteryStatus =
@@ -201,7 +299,7 @@ export interface ChapterDiagnostic {
   accuracyPct: number;
   avgTimeSec: number;
   negativeMarksLost: number;
-  weaknessScore: number; // 0 (strong) to 100 (critical weakness)
+  weaknessScore: number;
   status: MasteryStatus;
   weakSubTopics: {
     subTopic: string;
@@ -254,7 +352,7 @@ export interface WeaknessDiagnosticReport {
   overallAccuracyPct: number;
   overallAvgTimeSec: number;
   totalNegativeMarksLost: number;
-  readinessScore: number; // 0 to 100
+  readinessScore: number;
   readinessLabel: string;
   chapterDiagnostics: ChapterDiagnostic[];
   topWeakChapters: ChapterDiagnostic[];
